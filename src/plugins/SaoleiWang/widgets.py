@@ -1,0 +1,122 @@
+"""
+SaoleiWang - 界面组件（授权连接面板）
+
+约定：本模块全部在 GUI 主线程中运行；网络请求（发起授权、轮询、上传）
+通过信号交给插件工作线程执行，结果经 set_status / set_phase 槽回投。
+
+设备授权流 UI 状态机：
+  idle      未登录 → 「连接扫雷网账号」按钮
+  polling   已打开浏览器等用户确认 → 状态文案 + 「取消」按钮
+  logged_in 已登录 → 用户名/ID + 「退出登录」按钮
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+_translate = QGuiApplication.translate
+
+STATUS_NOT_LOGGED_IN = "未连接账号"
+STATUS_LOGGED_IN_FMT = "已连接：{username}（ID {uid}）"
+STATUS_EXPIRED = "授权已过期，请重新连接"
+STATUS_POLLING = "已打开浏览器，等待您在扫雷网页面确认授权……"
+STATUS_POLLING_FMT = "等待授权确认……（{remaining} 秒后超时）"
+
+PHASE_IDLE = "idle"
+PHASE_POLLING = "polling"
+PHASE_LOGGED_IN = "logged_in"
+
+
+class SaoleiWangWidget(QWidget):
+    """插件主面板：授权状态 + 连接/取消/退出按钮。"""
+
+    connect_requested = Signal()  # 发起设备授权流
+    cancel_requested = Signal()  # 取消轮询
+    logout_requested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._phase = PHASE_IDLE
+        layout = QVBoxLayout(self)
+
+        self._status_label = QLabel(STATUS_NOT_LOGGED_IN)
+        self._status_label.setWordWrap(True)
+        self._status_label.setStyleSheet("font-weight: bold; padding: 4px;")
+        layout.addWidget(self._status_label)
+
+        buttons = QHBoxLayout()
+        self._connect_button = QPushButton(
+            _translate("SaoleiWang", "连接扫雷网账号"))
+        self._cancel_button = QPushButton(
+            _translate("SaoleiWang", "取消"))
+        self._logout_button = QPushButton(
+            _translate("SaoleiWang", "退出登录"))
+        self._connect_button.clicked.connect(self._on_connect_clicked)
+        self._cancel_button.clicked.connect(self._on_cancel_clicked)
+        self._logout_button.clicked.connect(self._on_logout_clicked)
+        buttons.addWidget(self._connect_button)
+        buttons.addWidget(self._cancel_button)
+        buttons.addWidget(self._logout_button)
+        layout.addLayout(buttons)
+
+        group = QGroupBox(_translate("SaoleiWang", "说明"))
+        group_layout = QVBoxLayout(group)
+        intro = QLabel(_translate(
+            "SaoleiWang",
+            "点击「连接扫雷网账号」会打开浏览器跳转到扫雷网授权页，在页面中点「允许」"
+            "即可完成绑定（授权 90 天有效，账号密码只在扫雷网页面输入，插件不经手）。\n"
+            "仅当标准模式、正式且公平的初/中/高级胜局新收集 BV 或破本 BV 纪录时，"
+            "才会弹窗询问是否把 evf 录像上传到 saolei.wang。无猜等其余模式的录像站点暂不收录。"))
+        intro.setWordWrap(True)
+        group_layout.addWidget(intro)
+        layout.addWidget(group)
+
+        layout.addStretch(1)
+        self._apply_phase()
+
+    # ------------------------------------------------------------------
+    # 槽：由插件在工作线程通过 run_on_gui 调用
+    # ------------------------------------------------------------------
+    def set_status(self, text: str) -> None:
+        self._status_label.setText(text)
+
+    def set_phase(self, phase: str) -> None:
+        self._phase = phase
+        self._apply_phase()
+
+    def set_poll_remaining(self, remaining: int) -> None:
+        """轮询中刷新倒计时文案。"""
+        if self._phase == PHASE_POLLING:
+            self._status_label.setText(
+                STATUS_POLLING_FMT.format(remaining=remaining))
+
+    # ------------------------------------------------------------------
+    # 内部
+    # ------------------------------------------------------------------
+    def _apply_phase(self) -> None:
+        self._connect_button.setVisible(self._phase == PHASE_IDLE)
+        self._cancel_button.setVisible(self._phase == PHASE_POLLING)
+        self._logout_button.setVisible(self._phase == PHASE_LOGGED_IN)
+
+    def _on_connect_clicked(self) -> None:
+        self.set_phase(PHASE_POLLING)
+        self.set_status(STATUS_POLLING)
+        self.connect_requested.emit()
+
+    def _on_cancel_clicked(self) -> None:
+        self.cancel_requested.emit()
+        self.set_phase(PHASE_IDLE)
+        self.set_status(STATUS_NOT_LOGGED_IN)
+
+    def _on_logout_clicked(self) -> None:
+        self.logout_requested.emit()
+        self.set_phase(PHASE_IDLE)
+        self.set_status(STATUS_NOT_LOGGED_IN)

@@ -50,7 +50,7 @@ CONNECT_START_PATH = "/api/public/v1/connect/start"
 CONNECT_POLL_PATH = "/api/public/v1/connect/poll"
 UPLOAD_PATH = "/api/public/v1/upload"
 
-# 旁观直播端点（2026-12-13；站内自用通道，Bearer 用户 token 鉴权，无 X-Api-Key）
+# 旁观端点（2026-12-13；站内自用通道，Bearer 用户 token 鉴权，无 X-Api-Key）
 WATCH_UPLOAD_PATH = "/api/watch/upload"
 WATCH_LIST_PATH = "/api/watch/list"
 
@@ -382,7 +382,7 @@ class SaoleiWangClient:
         return UploadResult(ok=True, status=status, message="上传成功", payload=data)
 
     # ------------------------------------------------------------------
-    # 旁观直播（2026-12-13）：练习录像暂存围观 + 旁观者名单
+    # 旁观（2026-12-13）：练习录像暂存围观 + 旁观者名单
     # ------------------------------------------------------------------
     def upload_live(self, token: str, game_id: str, evf_bytes: bytes) -> UploadResult:
         """把完整局（含踩雷败局）的 evf 上传到雷网旁观暂存区。

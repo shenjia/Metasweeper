@@ -73,7 +73,7 @@ class SaoleiWangConfig(OtherInfoBase):
         description=_translate("Form", "上传成功后用系统浏览器打开扫雷网"),
     )
 
-    # ── 旁观直播（2026-12-13）──────────────────────────────────
+    # ── 旁观设置（2026-12-13）──────────────────────────────────
     allow_live_watch = BoolConfig(
         default=False,
         label=_translate("Form", "允许旁观"),

@@ -420,7 +420,7 @@ class TestUploadFlow:
 
 
 class TestLiveWatchFlow:
-    """旁观直播契约（2026-12-13）：/api/watch/upload 与 /api/watch/list。
+    """旁观契约（2026-12-13）：/api/watch/upload 与 /api/watch/list。
 
     与 v1 上传的差异：octet-stream 裸字节 body（非 multipart）、
     无 X-Api-Key（站内 Bearer 链路）、gameId 走 query 参数。

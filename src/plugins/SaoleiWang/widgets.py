@@ -99,11 +99,11 @@ class SaoleiWangWidget(QWidget):
         group_layout.addWidget(intro)
         layout.addWidget(group)
 
-        # ── 上传设置 + 旁观直播（面板内直改，写回插件配置并即时生效）──
+        # ── 上传设置 + 旁观设置（面板内直改，写回插件配置并即时生效）──
         settings_layout = self._make_config_group(
             _translate("SaoleiWang", "上传设置"))
         live_layout = self._make_config_group(
-            _translate("SaoleiWang", "旁观直播"))
+            _translate("SaoleiWang", "旁观设置"))
         layouts = {"upload": settings_layout, "live": live_layout}
         labels = {
             "auto_upload_new_bv": "自动上传新BV录像（首次完成该 BV 直接上传）",

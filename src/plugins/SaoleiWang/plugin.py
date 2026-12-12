@@ -19,7 +19,7 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
    /api/public/v1/upload（multipart，Bearer token）。
 4. 上传响应透传雷网侧判定（firstBv/pbBv/noRecord/remaining），
    以服务端结果为准纠正本地记录的漂移（换电脑/网页上传）。
-5. 旁观直播（2026-12-13，与成绩口径完全独立的练习语义）：
+5. 旁观（2026-12-13，与成绩口径完全独立的练习语义）：
    allow_live_watch 开时每局终局（完成 win=6 或踩雷 fail=5）自动把
    evf 原样 POST /api/watch/upload（暂存围观、不入库不排行，雷网重放
    校验判定胜负，同 gameId 重试替换不双计）；show_watchers 开时每
@@ -28,7 +28,7 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
    悬停气泡列旁观者名单与观看时长（需在插件管理器控制授权中授权）。
 
 公平性边界：正式录像字节由游戏引擎生成、原样上传，不做任何改写；
-非正式/非公平对局一律不弹窗不上传，站点侧还会做完整校验。旁观直播
+非正式/非公平对局一律不弹窗不上传，站点侧还会做完整校验。旁观上传
 是独立的练习语义（暂存围观、不入库不排行），其信任模型由雷网侧定义。
 """
 from __future__ import annotations
@@ -98,7 +98,7 @@ from .widgets import (
 
 # GAME_STATE_ORDER 中的 win 索引（ready/study/show/playing/joking/fail/win…）
 WIN_STATE = 6
-# fail 索引（旁观直播口径：完成或踩雷的终局）
+# fail 索引（旁观口径：完成或踩雷的终局）
 FAIL_STATE = 5
 # 雷网仅收录标准模式（mode=0）录像，无猜等模式一律不弹窗
 STANDARD_MODE = 0
@@ -133,7 +133,7 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         self._lock = threading.Lock()
         self._uploading = False
         self._expired_notified = False
-        # 旁观直播：live 上传互斥旗（与正式上传互不影响）
+        # 旁观：live 上传互斥旗（与正式上传互不影响）
         self._live_uploading = False
         # 旁观状态轮询：GUI 线程 QTimer + 后台拉取互斥旗
         self._watchers_timer: QTimer | None = None
@@ -154,7 +154,7 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             description=(
                 "连接扫雷网账户（浏览器一键授权，无需复制令牌）；标准模式公平"
                 "胜局新收集 BV、新 PB 或破纪录（3BV/s/STNB）时自动上传 evf "
-                "录像到 saolei.wang，结果弹窗回显；可选开启旁观直播：每局"
+                "录像到 saolei.wang，结果弹窗回显；可选开启旁观：每局"
                 "结束后自动上传录像供粉丝在线观看（看后销毁不保存），并在"
                 "游戏主窗口右下角实时显示旁观人数与名单"
             ),
@@ -498,7 +498,7 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
     # 游戏结束事件（插件工作线程）
     # ------------------------------------------------------------------
     def _on_game_finished(self, event: GameFinishedEvent) -> None:
-        # 旁观直播（练习语义，与成绩口径独立）：终局即上传，不筛模式/公平性
+        # 旁观（练习语义，与成绩口径独立）：终局即上传，不筛模式/公平性
         # ——雷网侧重放校验说了算（完整局才收，胜负由服务端判定）
         if event.game_state in (WIN_STATE, FAIL_STATE):
             self._maybe_upload_live(event)
@@ -730,7 +730,7 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             QMessageBox.warning(self._widget, "上传录像", message)
 
     # ------------------------------------------------------------------
-    # 旁观直播（2026-12-13）：终局上传围观 + 旁观状态浮层
+    # 旁观（2026-12-13）：终局上传围观 + 旁观状态浮层
     # ------------------------------------------------------------------
     def _maybe_upload_live(self, event: GameFinishedEvent) -> None:
         """终局（完成或踩雷）且开了允许旁观 → 后台上传围观录像。

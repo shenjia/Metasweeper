@@ -2,10 +2,11 @@
 
 v2（2026-12-13 张老师需求——复刻雷网旁观徽标与名单气泡样式）：
 · tooltip 传结构化 JSON（{"kind":"watchers","count":N,"rows":[{"n":姓名,
-  "t":军衔,"m":已旁观分钟},…]}）时，渲染雷网 saolei.wang 练习页旁观
-  徽标（LiveViewersBadge）+ 名单气泡（LiveViewersPopover）的桌面复刻版：
-  1px 描边 #656355 圆角矩形 + 7px 脉冲绿点 +「N人正在旁观」；悬停时
-  徽标上方 6px 弹深底卡片（#272822）列「姓名 军衔 时长」，时长右对齐、
+  "t":军衔,"m":已旁观分钟,"c":军衔色#rrggbb},…]}）时，渲染雷网
+  saolei.wang 练习页旁观徽标（LiveViewersBadge）+ 名单气泡
+  （LiveViewersPopover）的桌面复刻版：1px 描边 #656355 圆角矩形 +
+  7px 脉冲绿点 +「N人正在旁观」；悬停时徽标上方 6px 弹深底卡片
+  （#272822）列「姓名 军衔(按站内标准色) 时长」，时长右对齐、
   ≥60 分钟换「N小时M分钟」，默认 5 行 +「···」就地展开/收起，底部
   脚注提示可在插件设置关闭；鼠标移开 150ms 延迟收起（跨进气泡即取消）。
   配色/尺寸逐项取自雷网 globals.css（.live_viewers_badge 等）。
@@ -55,8 +56,10 @@ _C_CARD_BG = QColor(0x27, 0x28, 0x22)     # 深底卡片/徽标底
 _C_BORDER = QColor(0x65, 0x63, 0x55)      # 1px 描边
 _C_BADGE_TEXT = QColor(0xB1, 0xB1, 0xA4)  # 徽标文字（亮灰）
 _C_NAME = QColor(0xF2, 0xF2, 0xEA)        # 名单姓名（亮白）
-_C_TITLE = QColor(0xB1, 0xB1, 0xA4)       # 军衔名（雷网按军衔着色，链路无
-                                           # 色值，就近用亮灰）
+_C_TITLE = QColor(0xB1, 0xB1, 0xA4)       # 军衔名缺省色（亮灰）：雷网按军衔
+                                           # 标准色着色，色值随载荷 c 字段
+                                           # 下发（2026-12-13 增），缺省/非法
+                                           # 时回落此色
 _C_SINCE = QColor(0x93, 0x93, 0x87)       # 时长（暗灰）
 _C_FOOT = QColor(0x63, 0x63, 0x59)        # 脚注（深灰）
 _C_GREEN = QColor(0x3A, 0xA6, 0x5A)       # 脉冲绿点
@@ -124,20 +127,26 @@ def _parse_watchers_payload(tooltip: str) -> dict | None:
     rows_raw = data.get("rows")
     if not isinstance(rows_raw, list):
         return None
-    rows: list[tuple[str, str, int]] = []
+    rows: list[tuple[str, str, int, str]] = []
     for item in rows_raw:
         if not isinstance(item, dict):
             return None
         name = item.get("n")
         title = item.get("t", "")
         minutes = item.get("m")
+        color = item.get("c", "")
         if not isinstance(name, str) or not name:
             return None
         if not isinstance(title, str):
             title = ""
         if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0:
             return None
-        rows.append((name, title, minutes))
+        # c：军衔标准色（#rrggbb，雷网服务端 TITLE_COLORS 口径下发）。
+        # 可选增强字段：非字符串直接按缺省处理（不整体判废——旧服务器/旧插件
+        # 无此字段，渲染端回落默认军衔色）
+        if not isinstance(color, str):
+            color = ""
+        rows.append((name, title, minutes, color))
     count = data.get("count")
     if isinstance(count, bool) or not isinstance(count, int) or count < 0:
         count = len(rows)
@@ -233,8 +242,11 @@ class WatchersPopover(QWidget):
         self.hide()
 
     # ── 数据 ──────────────────────────────────────────────────
-    def set_rows(self, rows: list[tuple[str, str, int]]) -> None:
-        """轮询推新名单：展开态跨刷新保留（雷网同款会话内交互）。"""
+    def set_rows(self, rows: list[tuple[str, str, int, str]]) -> None:
+        """轮询推新名单：展开态跨刷新保留（雷网同款会话内交互）。
+
+        行四元组：(姓名, 军衔, 已旁观分钟, 军衔色 #rrggbb——空串回落默认色)。
+        """
         self._rows = list(rows)
         self._rebuild()
 
@@ -275,8 +287,8 @@ class WatchersPopover(QWidget):
             column = QVBoxLayout(holder)
             column.setContentsMargins(0, 0, 0, 0)
             column.setSpacing(0)
-            for name, title, minutes in shown:
-                column.addWidget(self._make_row(name, title, minutes))
+            for name, title, minutes, color in shown:
+                column.addWidget(self._make_row(name, title, minutes, color))
             if len(self._rows) > _PREVIEW_ROWS:
                 column.addWidget(self._make_expand_loader())
             if holder.sizeHint().height() > _MAX_LIST_H:
@@ -304,7 +316,8 @@ class WatchersPopover(QWidget):
         if self.isVisible():
             self.reposition()
 
-    def _make_row(self, name: str, title: str, minutes: int) -> QWidget:
+    def _make_row(self, name: str, title: str, minutes: int,
+                  color: str = "") -> QWidget:
         row = QWidget()
         row.setMinimumHeight(_ROW_H)
         row.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -319,7 +332,15 @@ class WatchersPopover(QWidget):
             name_label.setToolTip(name)
         layout.addWidget(name_label, 0, Qt.AlignmentFlag.AlignVCenter)
         if title:
-            layout.addWidget(_make_label(title, _C_TITLE), 0,
+            # 军衔按雷网标准色渲染（2026-12-13 张老师需求）：服务端
+            # TITLE_COLORS 口径（总司令金 #fdc61a / 元帅 #e6db74 / 将官橙
+            # #f79646 / 校官深橙 #e26b0a / 尉官绿 #9bbb59 / 士官亮灰
+            # #b1b1a4 / 士兵灰 #939387 / 预备役深灰 #636359）；色值非法或
+            # 缺省（旧服务器/旧插件）回落亮灰
+            title_color = QColor(color)
+            if not title_color.isValid():
+                title_color = QColor(_C_TITLE)
+            layout.addWidget(_make_label(title, title_color), 0,
                              Qt.AlignmentFlag.AlignVCenter)
         layout.addStretch(1)
         layout.addWidget(_make_label(_format_since(minutes), _C_SINCE), 0,

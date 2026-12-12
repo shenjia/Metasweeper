@@ -21,9 +21,9 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
    以服务端结果为准纠正本地记录的漂移（换电脑/网页上传）。
 5. 旁观直播（2026-12-13，与成绩口径完全独立的练习语义）：
    allow_live_watch 开时每局终局（完成 win=6 或踩雷 fail=5）自动把
-   evf 原样 POST /api/upload/live（暂存围观、不入库不排行，雷网重放
+   evf 原样 POST /api/watch/upload（暂存围观、不入库不排行，雷网重放
    校验判定胜负，同 gameId 重试替换不双计）；show_watchers 开时每
-   30 秒轮询 /api/watchers（Bearer token），有人旁观时经
+   30 秒轮询 /api/watch/list（Bearer token），有人旁观时经
    PluginOverlayCommand 在游戏主窗口右下角显示「N人旁观」浮层，
    悬停气泡列旁观者名单与观看时长（需在插件管理器控制授权中授权）。
 
@@ -861,15 +861,18 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             # 纯增强功能：失败静默容忍，下轮再试
             self.logger.debug(f"旁观轮询失败：{result.message}")
             return
-        entries = list(zip(result.watchers, result.minutes))
+        entries = list(zip(result.watchers, result.minutes, result.colors))
         self.run_on_gui(self._send_watchers_overlay, result.count, entries)
 
     def _send_watchers_overlay(self, count: int, entries: list) -> None:
         """GUI 线程：把旁观状态发到游戏主窗口浮层（PluginOverlayCommand）。
 
-        entries: [(「中文名(军衔)」, 已旁观分钟数), …]，与雷网返回对齐。
+        entries: [(「中文名(军衔)」, 已旁观分钟数, 军衔标准色), …]，与雷网
+        返回对齐（colors 为雷网 TITLE_COLORS 口径的 #rrggbb，三平行数组
+        恒对齐——client 归一保证）。
         tooltip 装结构化 JSON（2026-12-13 v2，主程序解析后渲染雷网同款
-        徽标 + 名单气泡）：「中文名(军衔)」拆成 n/t 两列，m 为分钟数；
+        徽标 + 名单气泡）：「中文名(军衔)」拆成 n/t 两列，m 为分钟数，
+        c 为军衔色（军衔名按站内标准色渲染，缺省/非法回落默认色）；
         旧版主程序不识别该格式时回落纯文本 tooltip 显示 text。
         """
         if count <= 0 or not entries:
@@ -877,9 +880,12 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
                 channel=WATCHERS_OVERLAY_CHANNEL, visible=False))
             return
         rows = []
-        for combined, minutes in entries:
+        for combined, minutes, color in entries:
             name, title = split_name_title(str(combined))
-            rows.append({"n": name, "t": title, "m": int(minutes)})
+            row = {"n": name, "t": title, "m": int(minutes)}
+            if color:
+                row["c"] = str(color)
+            rows.append(row)
         tooltip = json.dumps(
             {"kind": "watchers", "count": int(count), "rows": rows},
             ensure_ascii=False, separators=(",", ":"))

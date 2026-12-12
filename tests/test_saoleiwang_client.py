@@ -420,7 +420,7 @@ class TestUploadFlow:
 
 
 class TestLiveWatchFlow:
-    """旁观直播契约（2026-12-13）：/api/upload/live 与 /api/watchers。
+    """旁观直播契约（2026-12-13）：/api/watch/upload 与 /api/watch/list。
 
     与 v1 上传的差异：octet-stream 裸字节 body（非 multipart）、
     无 X-Api-Key（站内 Bearer 链路）、gameId 走 query 参数。
@@ -439,7 +439,7 @@ class TestLiveWatchFlow:
 
         srv = _MockServer(
             routes={
-                ("POST", "/api/upload/live"): (200, None, live_handler),
+                ("POST", "/api/watch/upload"): (200, None, live_handler),
             },
             capture=captured,
         )
@@ -454,7 +454,7 @@ class TestLiveWatchFlow:
 
             # 契约：octet-stream 裸字节 + Bearer；站内通道不带 X-Api-Key
             path, body, headers = captured["posts"][0]
-            assert path == "/api/upload/live?gameId=1734012345678901"
+            assert path == "/api/watch/upload?gameId=1734012345678901"
             assert headers.get("Authorization") == f"Bearer {TOKEN}"
             assert headers.get("X-Api-Key") is None
             assert headers.get("Content-Type") == "application/octet-stream"
@@ -467,7 +467,7 @@ class TestLiveWatchFlow:
         captured = {}
         srv = _MockServer(
             routes={
-                ("POST", "/api/upload/live"): (
+                ("POST", "/api/watch/upload"): (
                     200, {"ok": True, "won": False, "level": "beg",
                           "points": 0}, None),
             },
@@ -478,7 +478,7 @@ class TestLiveWatchFlow:
             # 空格等非安全字符须 URL 编码（服务端 searchParams 解码）
             assert c.upload_live(TOKEN, "a b/c", b"x").ok
             assert captured["posts"][0][0] == \
-                "/api/upload/live?gameId=a%20b%2Fc"
+                "/api/watch/upload?gameId=a%20b%2Fc"
         finally:
             srv.close()
 
@@ -486,7 +486,7 @@ class TestLiveWatchFlow:
         # 400：EVF 解析失败等服务端校验错误，message 透传
         srv = _MockServer(
             routes={
-                ("POST", "/api/upload/live"): (
+                ("POST", "/api/watch/upload"): (
                     400, {"error": "EVF 解析失败或格式不支持"}, None),
             }
         )
@@ -499,9 +499,34 @@ class TestLiveWatchFlow:
             srv.close()
 
     def test_fetch_watchers_contract(self):
+        # 2026-12-13 契约扩展：colors 平行数组（军衔标准色，与行序严格对齐）
         srv = _MockServer(
             routes={
-                ("GET", "/api/watchers"): (
+                ("GET", "/api/watch/list"): (
+                    200,
+                    {"ok": True, "count": 2,
+                     "watchers": ["张三(中将)", "李四(少尉)"],
+                     "minutes": [5, 1],
+                     "colors": ["#f79646", "#9bbb59"]},
+                    None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.fetch_watchers(TOKEN)
+            assert r.ok and r.count == 2
+            assert r.watchers == ["张三(中将)", "李四(少尉)"]
+            assert r.minutes == [5, 1]
+            assert r.colors == ["#f79646", "#9bbb59"]
+        finally:
+            srv.close()
+
+    def test_fetch_watchers_colors_missing(self):
+        # 旧服务器无 colors 字段 → 归一为空串列表（长度与 watchers 对齐，
+        # 浮层回落默认军衔色）
+        srv = _MockServer(
+            routes={
+                ("GET", "/api/watch/list"): (
                     200,
                     {"ok": True, "count": 2,
                      "watchers": ["张三(中将)", "李四(少尉)"],
@@ -513,15 +538,37 @@ class TestLiveWatchFlow:
             c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
             r = c.fetch_watchers(TOKEN)
             assert r.ok and r.count == 2
-            assert r.watchers == ["张三(中将)", "李四(少尉)"]
-            assert r.minutes == [5, 1]
+            assert r.colors == ["", ""]
+        finally:
+            srv.close()
+
+    def test_fetch_watchers_colors_dirty(self):
+        # colors 脏数据归一：非 list → 全空串；非 str 项 → 空串；短列表 →
+        # 补齐对齐（绝不截断 watchers 名单）
+        srv = _MockServer(
+            routes={
+                ("GET", "/api/watch/list"): (
+                    200,
+                    {"ok": True, "count": 3,
+                     "watchers": ["张三(中将)", "李四(少尉)", "王五(列兵)"],
+                     "minutes": [5, 1, 2],
+                     "colors": ["#f79646", 123]},
+                    None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.fetch_watchers(TOKEN)
+            assert r.ok and r.count == 3
+            assert r.watchers == ["张三(中将)", "李四(少尉)", "王五(列兵)"]
+            assert r.colors == ["#f79646", "", ""]
         finally:
             srv.close()
 
     def test_fetch_watchers_401(self):
         srv = _MockServer(
             routes={
-                ("GET", "/api/watchers"): (
+                ("GET", "/api/watch/list"): (
                     401, {"error": "请先登录"}, None),
             }
         )
@@ -536,7 +583,7 @@ class TestLiveWatchFlow:
         # watchers/minutes 缺失或非 list → bad_response（防脏数据崩 UI）
         srv = _MockServer(
             routes={
-                ("GET", "/api/watchers"): (
+                ("GET", "/api/watch/list"): (
                     200, {"ok": True, "count": 1}, None),
             }
         )

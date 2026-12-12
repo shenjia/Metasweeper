@@ -51,8 +51,8 @@ CONNECT_POLL_PATH = "/api/public/v1/connect/poll"
 UPLOAD_PATH = "/api/public/v1/upload"
 
 # 旁观直播端点（2026-12-13；站内自用通道，Bearer 用户 token 鉴权，无 X-Api-Key）
-UPLOAD_LIVE_PATH = "/api/upload/live"
-WATCHERS_PATH = "/api/watchers"
+WATCH_UPLOAD_PATH = "/api/watch/upload"
+WATCH_LIST_PATH = "/api/watch/list"
 
 # 雷网 /connect 注册表里的元扫雷 app key（connect-apps.ts：META_APP.key）
 CONNECT_APP_KEY = "meta"
@@ -141,9 +141,11 @@ class UploadResult:
 
 @dataclass
 class WatchersResult:
-    """/api/watchers 轮询结果：旁观人数 + 名单 + 各自已旁观分钟数。
+    """/api/watch/list 轮询结果：旁观人数 + 名单 + 各自已旁观分钟数 + 军衔色。
 
-    watchers[i] 形如「张三(中将)」，minutes[i] 与 watchers[i] 严格对齐。
+    watchers[i] 形如「张三(中将)」，minutes[i]/colors[i] 与 watchers[i]
+    严格对齐（colors 为雷网 TITLE_COLORS 口径的 #rrggbb 军衔标准色，
+    2026-12-13 增；旧服务器无该字段时为空串列表，浮层回落默认军衔色）。
     status=401 时 token 失效，调用方应停止轮询并清凭据。
     """
     ok: bool
@@ -152,10 +154,11 @@ class WatchersResult:
     count: int = 0
     watchers: list[str] = field(default_factory=list)
     minutes: list[int] = field(default_factory=list)
+    colors: list[str] = field(default_factory=list)
 
 
 def split_name_title(combined: str) -> tuple[str, str]:
-    """拆雷网 /api/watchers 名单行「中文名(军衔)」→ (中文名, 军衔)。
+    """拆雷网 /api/watch/list 名单行「中文名(军衔)」→ (中文名, 军衔)。
 
     服务端拼接口径：半角括号且总在行尾；名字本身含半角括号时取最后
     一个左括号分界，保证军衔侧不被污染。无括号/括号不闭合/名字为空 →
@@ -384,7 +387,7 @@ class SaoleiWangClient:
     def upload_live(self, token: str, game_id: str, evf_bytes: bytes) -> UploadResult:
         """把完整局（含踩雷败局）的 evf 上传到雷网旁观暂存区。
 
-        协议：POST /api/upload/live?gameId=<id>，body=EVF 原始字节
+        协议：POST /api/watch/upload?gameId=<id>，body=EVF 原始字节
         （octet-stream），Bearer 用户 token 鉴权。雷网侧重放校验后
         暂存（不入 video 表、不参与排行），供粉丝在旁观页观看；
         同 gameId 重试原位替换、活跃值只计一次。响应 payload 含
@@ -395,7 +398,7 @@ class SaoleiWangClient:
         if not token:
             return UploadResult(ok=False, status=401, message="未登录")
         url = (
-            f"{self._site_url}{UPLOAD_LIVE_PATH}"
+            f"{self._site_url}{WATCH_UPLOAD_PATH}"
             f"?gameId={urllib.parse.quote(str(game_id or ''), safe='')}"
         )
         req = urllib.request.Request(
@@ -429,12 +432,14 @@ class SaoleiWangClient:
     def fetch_watchers(self, token: str) -> WatchersResult:
         """拉取当前正在旁观自己的用户（Bearer 用户 token 鉴权）。
 
-        返回 count/watchers/minutes（名单行「中文名(军衔)」，minutes 与其
-        严格对齐——雷网 /api/watchers 契约）。401 时调用方应停轮询清凭据。
+        返回 count/watchers/minutes/colors（名单行「中文名(军衔)」，三平行
+        数组与其严格对齐——雷网 /api/watch/list 契约；colors 为军衔标准色，
+        旧服务器无该字段/脏数据时归一为空串，长度恒与 watchers 对齐）。
+        401 时调用方应停轮询清凭据。
         """
         if not token:
             return WatchersResult(ok=False, status=401, message="未登录")
-        url = f"{self._site_url}{WATCHERS_PATH}"
+        url = f"{self._site_url}{WATCH_LIST_PATH}"
         req = urllib.request.Request(
             url,
             method="GET",
@@ -466,5 +471,15 @@ class SaoleiWangClient:
                 ok=False, status=status, message=ERR_BAD_RESPONSE)
         rows = [str(w) for w in watchers]
         mins = [int(m) if isinstance(m, (int, float)) else 0 for m in minutes]
+        # 军衔标准色（2026-12-13 增，#rrggbb）：字段缺失/非 list/非 str 项归一
+        # 为空串（浮层回落默认军衔色），并裁齐到 watchers 长度——保证三平行
+        # 数组恒对齐，调用方 zip 不会因 colors 短截断名单
+        colors_raw = data.get("colors")
+        if isinstance(colors_raw, list):
+            colors = [c if isinstance(c, str) else "" for c in colors_raw]
+        else:
+            colors = []
+        colors = (colors + [""] * len(rows))[:len(rows)]
         return WatchersResult(
-            ok=True, status=status, count=len(rows), watchers=rows, minutes=mins)
+            ok=True, status=status, count=len(rows), watchers=rows,
+            minutes=mins, colors=colors)

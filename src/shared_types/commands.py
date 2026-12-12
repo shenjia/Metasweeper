@@ -163,9 +163,10 @@ class PluginOverlayCommand(BaseCommand, tag="plugin_overlay"):
             · 多行纯文本（空则无气泡）→ 通用浮层 + Qt 原生 tooltip；
             · 结构化 JSON（2026-12-13 v2）
               {"kind":"watchers","count":N,"rows":[{"n":姓名,"t":军衔,
-              "m":已旁观分钟},…]} → 主程序渲染雷网 saolei.wang 同款
-              旁观徽标（脉冲绿点 +「N人正在旁观」）与名单气泡卡片；
-              解析失败回落纯文本形态。
+              "m":已旁观分钟,"c":军衔色#rrggbb},…]} → 主程序渲染雷网
+              saolei.wang 同款旁观徽标（脉冲绿点 +「N人正在旁观」）与
+              名单气泡卡片（军衔名按站内标准色渲染，c 缺省/非法回落
+              亮灰）；解析失败回落纯文本形态。
         visible: False 时立即隐藏该通道浮层（浮层保留复用不销毁）
         msec: 大于 0 时显示该毫秒数后自动隐藏（0 = 不自动隐藏）
     """

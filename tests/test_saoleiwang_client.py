@@ -417,3 +417,138 @@ class TestUploadFlow:
         c = client.SaoleiWangClient()
         assert not c.upload_video(TOKEN, b"").ok
         assert not c.upload_video("", b"data").ok
+
+
+class TestLiveWatchFlow:
+    """旁观直播契约（2026-12-13）：/api/upload/live 与 /api/watchers。
+
+    与 v1 上传的差异：octet-stream 裸字节 body（非 multipart）、
+    无 X-Api-Key（站内 Bearer 链路）、gameId 走 query 参数。
+    """
+
+    EVF = b"\x00EVF4live-fake\xfe" * 32
+
+    def test_upload_live_contract(self):
+        captured = {}
+
+        def live_handler(data, headers):
+            captured["headers"] = dict(headers)
+            captured["body"] = data
+            return {"ok": True, "won": True, "level": "exp",
+                    "sealed": False, "duplicate": False, "points": 10}
+
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/upload/live"): (200, None, live_handler),
+            },
+            capture=captured,
+        )
+        try:
+            c = client.SaoleiWangClient(
+                site_url=srv.url(), timeout_sec=5,
+                api_key="sk-testkey123")
+            r = c.upload_live(TOKEN, "1734012345678901", self.EVF)
+            assert r.ok
+            assert r.payload.get("won") is True
+            assert r.payload.get("points") == 10
+
+            # 契约：octet-stream 裸字节 + Bearer；站内通道不带 X-Api-Key
+            path, body, headers = captured["posts"][0]
+            assert path == "/api/upload/live?gameId=1734012345678901"
+            assert headers.get("Authorization") == f"Bearer {TOKEN}"
+            assert headers.get("X-Api-Key") is None
+            assert headers.get("Content-Type") == "application/octet-stream"
+            # EVF 字节逐字节原样
+            assert body == self.EVF
+        finally:
+            srv.close()
+
+    def test_upload_live_game_id_quoted(self):
+        captured = {}
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/upload/live"): (
+                    200, {"ok": True, "won": False, "level": "beg",
+                          "points": 0}, None),
+            },
+            capture=captured,
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            # 空格等非安全字符须 URL 编码（服务端 searchParams 解码）
+            assert c.upload_live(TOKEN, "a b/c", b"x").ok
+            assert captured["posts"][0][0] == \
+                "/api/upload/live?gameId=a%20b%2Fc"
+        finally:
+            srv.close()
+
+    def test_upload_live_error_passthrough(self):
+        # 400：EVF 解析失败等服务端校验错误，message 透传
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/upload/live"): (
+                    400, {"error": "EVF 解析失败或格式不支持"}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.upload_live(TOKEN, "g1", b"bad")
+            assert not r.ok and r.status == 400
+            assert "EVF" in r.message
+        finally:
+            srv.close()
+
+    def test_fetch_watchers_contract(self):
+        srv = _MockServer(
+            routes={
+                ("GET", "/api/watchers"): (
+                    200,
+                    {"ok": True, "count": 2,
+                     "watchers": ["张三(中将)", "李四(少尉)"],
+                     "minutes": [5, 1]},
+                    None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.fetch_watchers(TOKEN)
+            assert r.ok and r.count == 2
+            assert r.watchers == ["张三(中将)", "李四(少尉)"]
+            assert r.minutes == [5, 1]
+        finally:
+            srv.close()
+
+    def test_fetch_watchers_401(self):
+        srv = _MockServer(
+            routes={
+                ("GET", "/api/watchers"): (
+                    401, {"error": "请先登录"}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.fetch_watchers("bad-token")
+            assert not r.ok and r.status == 401
+        finally:
+            srv.close()
+
+    def test_fetch_watchers_bad_shape(self):
+        # watchers/minutes 缺失或非 list → bad_response（防脏数据崩 UI）
+        srv = _MockServer(
+            routes={
+                ("GET", "/api/watchers"): (
+                    200, {"ok": True, "count": 1}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.fetch_watchers(TOKEN)
+            assert not r.ok and r.message == client.ERR_BAD_RESPONSE
+        finally:
+            srv.close()
+
+    def test_live_empty_input(self):
+        c = client.SaoleiWangClient()
+        assert not c.upload_live(TOKEN, "g", b"").ok
+        assert c.upload_live("", "g", b"x").status == 401
+        assert c.fetch_watchers("").status == 401

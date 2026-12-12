@@ -63,6 +63,16 @@
         <translation>Set and save the race identifier when ready (empty string clears it, separate permission)</translation>
     </message>
     <message>
+        <location filename="../shared_types/commands.py" line="283"/>
+        <source>插件浮层显示</source>
+        <translation>Plugin Overlay</translation>
+    </message>
+    <message>
+        <location filename="../shared_types/commands.py" line="285"/>
+        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
+        <translation>Show a plugin overlay label at the bottom-right of the main window (e.g. live viewers, display only)</translation>
+    </message>
+    <message>
         <location filename="../shared_types/commands.py" line="223"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>Plugin starts a new game (equivalent to pressing F2; does not affect the record)</translation>

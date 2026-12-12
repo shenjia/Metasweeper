@@ -63,6 +63,16 @@
         <translation>Wettbewerbskennung vor Spielbeginn festlegen und speichern (leere Zeichenfolge zum Löschen, eigene Berechtigung)</translation>
     </message>
     <message>
+        <location filename="../shared_types/commands.py" line="283"/>
+        <source>插件浮层显示</source>
+        <translation>Plugin-Overlay</translation>
+    </message>
+    <message>
+        <location filename="../shared_types/commands.py" line="285"/>
+        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
+        <translation>Zeigt ein Plugin-Overlay-Label unten rechts im Hauptfenster (z. B. Zuschauerzahl, nur Anzeige)</translation>
+    </message>
+    <message>
         <location filename="../shared_types/commands.py" line="223"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>Plugin startet ein neues Spiel (entspricht F2; beeinflusst das Ergebnis nicht)</translation>

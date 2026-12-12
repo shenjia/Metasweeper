@@ -148,6 +148,27 @@ class SetRaceIdentifierCommand(BaseCommand, tag="set_race_identifier"):
     race_identifier: str = ""
 
 
+class PluginOverlayCommand(BaseCommand, tag="plugin_overlay"):
+    """插件浮层显示指令（纯 UI，不影响棋盘与成绩，不计作弊开关）。
+
+    在游戏主窗口右下角显示一个浮层标签（如「N人旁观」），悬停可看气泡
+    详情（Qt 原生 tooltip，多行纯文本）。每个 channel 独立一个浮层，
+    同 channel 后发覆盖前发；预留多插件/多功能共用。
+
+    Attributes:
+        channel: 通道名（空按 "default" 处理；不同通道各自独立浮层）
+        text: 标签文字
+        tooltip: 悬停气泡内容（多行纯文本；空则无气泡）
+        visible: False 时立即隐藏该通道浮层（浮层保留复用不销毁）
+        msec: 大于 0 时显示该毫秒数后自动隐藏（0 = 不自动隐藏）
+    """
+    channel: str = "default"
+    text: str = ""
+    tooltip: str = ""
+    visible: bool = False
+    msec: int = 0
+
+
 # 皮肤资源 key（主进程解码校验与插件打包共用；不含窗口图标）
 SKIN_CELL_KEYS = (0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 14, 15, 16, 17, 100)
 SKIN_LED_KEYS = tuple(range(10))
@@ -173,7 +194,8 @@ SKIN_COLOR_KEYS = (
 
 COMMAND_TYPES = [NewGameCommand, NewPresetGameCommand,
                  MouseClickCommand, InitOpenCommand, SetSkinCommand,
-                 SetSoundCommand, SetRaceIdentifierCommand]
+                 SetSoundCommand, SetRaceIdentifierCommand,
+                 PluginOverlayCommand]
 
 # 不计入 allowed_controls 作弊开关的命令（单一事实来源）。
 # 这些命令不改变或泄露局面：外观命令只改皮肤；重开新局等价于玩家
@@ -183,6 +205,7 @@ COMMAND_TYPES = [NewGameCommand, NewPresetGameCommand,
 # 高级设置对话框、主进程 ini 清理、命令 handler 都以此为准。
 NON_CHEAT_TAGS = frozenset({
     "set_skin", "set_sound", "new_random_game", "set_race_identifier",
+    "plugin_overlay",
 })
 
 # ── 控制命令说明（可多语言）────────────────────────────────────
@@ -202,6 +225,7 @@ COMMAND_LABELS: dict[str, str] = {
     "set_skin": "更换皮肤",
     "set_sound": "旧版音效命令",
     "set_race_identifier": "设置比赛标识",
+    "plugin_overlay": "插件浮层显示",
 }
 
 COMMAND_HINTS: dict[str, str] = {
@@ -212,6 +236,7 @@ COMMAND_HINTS: dict[str, str] = {
     "set_skin": "热替换主窗口图片皮肤（纯内存、不重启、独立授权）",
     "set_sound": "兼容旧版插件，主程序会忽略此命令",
     "set_race_identifier": "待开局时设置并保存比赛标识（空字符串清除，独立授权）",
+    "plugin_overlay": "在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）",
 }
 
 # 翻译上下文（对应 .ts 里的 <context><name>，三处界面共用同一份词条）
@@ -252,6 +277,9 @@ def _i18n_command_strings() -> None:
                "兼容旧版插件，主程序会忽略此命令")
     _translate("Commands",
                "待开局时设置并保存比赛标识（空字符串清除，独立授权）")
+    _translate("Commands", "插件浮层显示")
+    _translate("Commands",
+               "在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）")
 
 
 def command_tag(cmd_type: type) -> str:

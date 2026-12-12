@@ -72,3 +72,26 @@ class SaoleiWangConfig(OtherInfoBase):
         label=_translate("Form", "上传成功后打开网站"),
         description=_translate("Form", "上传成功后用系统浏览器打开扫雷网"),
     )
+
+    # ── 旁观直播（2026-12-13）──────────────────────────────────
+    allow_live_watch = BoolConfig(
+        default=False,
+        label=_translate("Form", "允许旁观"),
+        description=_translate(
+            "Form",
+            "每局结束（完成或踩雷）后自动把完整录像上传到扫雷网旁观暂存区，"
+            "供粉丝在线观看；看后销毁不保存（不入正式录像库、不参与排行，"
+            "雷网 24 小时轮转）；5 分钟未收到新录像自动下播",
+        ),
+    )
+
+    show_watchers = BoolConfig(
+        default=False,
+        label=_translate("Form", "显示旁观状态"),
+        description=_translate(
+            "Form",
+            "定时轮询扫雷网旁观名单，有人旁观时在游戏主窗口右下角显示"
+            "「N人旁观」浮层；悬停可查看旁观者名单与观看时长"
+            "（需在插件管理器「设置 → 控制授权」中把「插件浮层显示」授权给本插件）",
+        ),
+    )

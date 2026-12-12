@@ -7,7 +7,7 @@ from config.constants import BOARD_BEGINNER, BOARD_INTERMEDIATE, BOARD_EXPERT
 from shared_types.commands import (
     NewGameCommand, NewPresetGameCommand, MouseClickCommand,
     InitOpenCommand, SetSkinCommand, SetSoundCommand,
-    SetRaceIdentifierCommand,
+    SetRaceIdentifierCommand, PluginOverlayCommand,
 )
 from shared_types.enums import GameLevel
 from utils.app_logger import logger
@@ -187,6 +187,39 @@ def register_plugin_commands(bridge, ui):
         ui.score_board_manager.show(ui.label.ms_board, index_type=1)
         return CommandResponse(request_id=cmd.request_id, success=True)
 
+    def handle_plugin_overlay(cmd: PluginOverlayCommand):
+        from lib_zmq_plugins.shared.base import CommandResponse
+
+        # 纯显示浮层，不受 allowed_controls（作弊开关）约束；与换肤相同，
+        # 主进程复查一次持久化授权，防止任意直连 ZMQ 的进程弹浮层骚扰。
+        if not _is_non_cheat_authorized("plugin_overlay"):
+            return CommandResponse(request_id=cmd.request_id, success=False,
+                                   error="未授权 PluginOverlayCommand")
+        for field, limit in (("channel", 64), ("text", 128), ("tooltip", 4096)):
+            value = getattr(cmd, field)
+            if not isinstance(value, str) or len(value) > limit:
+                return CommandResponse(
+                    request_id=cmd.request_id, success=False,
+                    error=f"PluginOverlayCommand.{field} 必须是不超过 "
+                          f"{limit} 字符的字符串")
+        if not isinstance(cmd.visible, bool) or not isinstance(cmd.msec, int):
+            return CommandResponse(
+                request_id=cmd.request_id, success=False,
+                error="PluginOverlayCommand.visible/msec 类型无效")
+        if cmd.msec < 0 or cmd.msec > 24 * 3600 * 1000:
+            return CommandResponse(
+                request_id=cmd.request_id, success=False,
+                error="PluginOverlayCommand.msec 超出范围")
+        try:
+            from app.plugin_overlay import get_overlay_host
+            get_overlay_host(ui).apply(
+                cmd.channel, cmd.text, cmd.tooltip, cmd.visible, cmd.msec)
+        except Exception as exc:
+            logger.warning(f"[PluginOverlayCommand] 浮层更新失败: {exc}")
+            return CommandResponse(request_id=cmd.request_id, success=False,
+                                   error=f"浮层更新失败: {exc}")
+        return CommandResponse(request_id=cmd.request_id, success=True)
+
     bridge.register_handler(NewGameCommand, handle_new_game)
     bridge.register_handler(NewPresetGameCommand, handle_new_preset_game)
     bridge.register_handler(MouseClickCommand, handle_mouse_click)
@@ -195,3 +228,4 @@ def register_plugin_commands(bridge, ui):
     # Keep the legacy command decodable so older plugins can still apply skins.
     bridge.register_handler(SetSoundCommand, handle_legacy_sound_cmd)
     bridge.register_handler(SetRaceIdentifierCommand, handle_set_race_identifier)
+    bridge.register_handler(PluginOverlayCommand, handle_plugin_overlay)

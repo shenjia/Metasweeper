@@ -63,6 +63,16 @@
         <translation>開始待機中に大会識別子を設定して保存（空文字列でクリア、独立した権限）</translation>
     </message>
     <message>
+        <location filename="../shared_types/commands.py" line="283"/>
+        <source>插件浮层显示</source>
+        <translation>プラグインオーバーレイ表示</translation>
+    </message>
+    <message>
+        <location filename="../shared_types/commands.py" line="285"/>
+        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
+        <translation>メインウィンドウ右下にプラグインのオーバーレイラベルを表示（例：観戦者数、表示のみ）</translation>
+    </message>
+    <message>
         <location filename="../shared_types/commands.py" line="223"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>プラグインが新局を開始します（F2 キーと同等、成績に影響しません）</translation>

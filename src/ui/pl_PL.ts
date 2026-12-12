@@ -63,6 +63,16 @@
         <translation>Ustaw i zapisz identyfikator zawodów przed rozpoczęciem gry (pusty ciąg usuwa identyfikator, osobne uprawnienie)</translation>
     </message>
     <message>
+        <location filename="../shared_types/commands.py" line="283"/>
+        <source>插件浮层显示</source>
+        <translation>Nakładka wtyczki</translation>
+    </message>
+    <message>
+        <location filename="../shared_types/commands.py" line="285"/>
+        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
+        <translation>Pokazuje etykietę nakładki wtyczki w prawym dolnym rogu okna głównego (np. liczba widzów, tylko wyświetlanie)</translation>
+    </message>
+    <message>
         <location filename="../shared_types/commands.py" line="223"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>Wtyczka rozpoczyna nową grę (odpowiednik F2; nie wpływa na wynik)</translation>

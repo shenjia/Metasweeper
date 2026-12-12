@@ -52,11 +52,16 @@ class SaoleiWangWidget(QWidget):
         "auto_upload_record",
         "ask_non_record",
         "open_page_after_upload",
+        "allow_live_watch",
+        "show_watchers",
     )
+    # 各配置键归属的分组（key → 组标题）；None = 沿用第一组（上传设置）
+    _LIVE_GROUP_KEYS = ("allow_live_watch", "show_watchers")
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._phase = PHASE_IDLE
+        self._config_checks: dict[str, QCheckBox] = {}
         layout = QVBoxLayout(self)
 
         self._status_label = QLabel(STATUS_NOT_LOGGED_IN)
@@ -94,27 +99,37 @@ class SaoleiWangWidget(QWidget):
         group_layout.addWidget(intro)
         layout.addWidget(group)
 
-        # ── 上传设置（面板内直改，写回插件配置并即时生效）──
-        settings_group = QGroupBox(_translate("SaoleiWang", "上传设置"))
-        settings_layout = QVBoxLayout(settings_group)
-        self._config_checks: dict[str, QCheckBox] = {}
+        # ── 上传设置 + 旁观直播（面板内直改，写回插件配置并即时生效）──
+        settings_layout = self._make_config_group(
+            _translate("SaoleiWang", "上传设置"))
+        live_layout = self._make_config_group(
+            _translate("SaoleiWang", "旁观直播"))
+        layouts = {"upload": settings_layout, "live": live_layout}
         labels = {
             "auto_upload_new_bv": "自动上传新BV录像（首次完成该 BV 直接上传）",
             "auto_upload_pb": "自动上传新PB录像（创本 BV 用时最快直接上传）",
             "auto_upload_record": "自动上传纪录录像（创本 BV 的 3BV/s / STNB 纪录直接上传）",
             "ask_non_record": "非纪录录像弹窗确认是否上传（普通胜局也询问）",
             "open_page_after_upload": "上传成功后打开网站",
+            "allow_live_watch": "允许旁观（每局结束后上传录像供粉丝观看，看后销毁不保存）",
+            "show_watchers": "显示旁观状态（有人旁观时主窗口右下角显示「N人旁观」，悬停看名单）",
         }
         for key in self.PANEL_CONFIG_KEYS:
+            group_key = "live" if key in self._LIVE_GROUP_KEYS else "upload"
             check = QCheckBox(_translate("SaoleiWang", labels[key]))
             check.toggled.connect(
                 lambda checked, k=key: self.config_toggled.emit(k, checked))
             self._config_checks[key] = check
-            settings_layout.addWidget(check)
-        layout.addWidget(settings_group)
-
+            layouts[group_key].addWidget(check)
         layout.addStretch(1)
         self._apply_phase()
+
+    def _make_config_group(self, title: str) -> QVBoxLayout:
+        """建一个配置分组并返回其布局（勾选框由调用方添加）。"""
+        group = QGroupBox(title)
+        group_layout = QVBoxLayout(group)
+        self.layout().addWidget(group)
+        return group_layout
 
     # ------------------------------------------------------------------
     # 槽：由插件在工作线程通过 run_on_gui 调用

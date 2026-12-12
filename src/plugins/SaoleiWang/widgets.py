@@ -46,7 +46,13 @@ class SaoleiWangWidget(QWidget):
     config_toggled = Signal(str, bool)
 
     # 面板内直接暴露的配置键（site_url 等高级项留在右键「设置…」对话框）
-    PANEL_CONFIG_KEYS = ("auto_upload_new_bv", "auto_upload_pb", "open_page_after_upload")
+    PANEL_CONFIG_KEYS = (
+        "auto_upload_new_bv",
+        "auto_upload_pb",
+        "auto_upload_record",
+        "ask_non_record",
+        "open_page_after_upload",
+    )
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -94,7 +100,9 @@ class SaoleiWangWidget(QWidget):
         self._config_checks: dict[str, QCheckBox] = {}
         labels = {
             "auto_upload_new_bv": "自动上传新BV录像（首次完成该 BV 直接上传）",
-            "auto_upload_pb": "自动上传破纪录录像（破本 BV 个人最快直接上传）",
+            "auto_upload_pb": "自动上传新PB录像（创本 BV 用时最快直接上传）",
+            "auto_upload_record": "自动上传纪录录像（创本 BV 的 3BV/s / STNB 纪录直接上传）",
+            "ask_non_record": "非纪录录像弹窗确认是否上传（普通胜局也询问）",
             "open_page_after_upload": "上传成功后打开网站",
         }
         for key in self.PANEL_CONFIG_KEYS:

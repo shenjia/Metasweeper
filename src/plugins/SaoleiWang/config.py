@@ -39,11 +39,31 @@ class SaoleiWangConfig(OtherInfoBase):
 
     auto_upload_pb = BoolConfig(
         default=True,
-        label=_translate("Form", "自动上传破纪录录像"),
+        label=_translate("Form", "自动上传新PB录像"),
         description=_translate(
             "Form",
-            "破本 BV 个人最快纪录（PB）时直接上传，不弹窗询问；"
+            "创本 BV 个人最好成绩（新 PB）时直接上传，不弹窗询问；"
             "关闭则弹窗询问是否上传",
+        ),
+    )
+
+    auto_upload_record = BoolConfig(
+        default=True,
+        label=_translate("Form", "自动上传纪录录像"),
+        description=_translate(
+            "Form",
+            "创本 BV 的 3BV/s 或 STNB 纪录（雷网排行维度）时直接上传，"
+            "不弹窗询问；Time 维度由「新PB」开关负责；关闭则弹窗询问",
+        ),
+    )
+
+    ask_non_record = BoolConfig(
+        default=False,
+        label=_translate("Form", "非纪录录像弹窗确认是否上传"),
+        description=_translate(
+            "Form",
+            "未破任何本地纪录的普通胜局也弹窗询问是否上传"
+            "（默认关闭：静默跳过；上传后由站点侧判定收录与否）",
         ),
     )
 

@@ -10,11 +10,12 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
 2. 每局结束后（GameFinishedEvent，工作线程）筛选「可上传」对局：
    标准模式（mode=0）、正式且公平（is_official/is_fair）、初/中/高级
    （level=3/4/5）的胜局（game_state=6）。
-3. 按「级别 + 3BV」维度维护本地最快纪录（与雷网 first_bv/pb_bv 口径
-   对齐）：新BV（本地该BV首盘）或 破本BV纪录（PB）时上传——
-   「自动上传新BV录像 / 破纪录录像」开关默认开：直接后台上传，结果
-   弹窗回显（成功含雷网侧判定，失败含原因）；开关关闭则改为弹窗询问。
-   上传时把 event.raw_data（evf4 二进制）原样传到雷网
+3. 按「级别 + 3BV」维度维护本地三维度纪录（Time / 3BV/s / STNB，
+   STNB 公式与雷网 replay-core.ts 胜局口径逐项对齐）：触发上传的四类——
+   新BV（本地该BV首盘）、新PB（Time 最快）、纪录（3BV/s 或 STNB 最快，
+   雷网排行维度）、非纪录（需开 ask_non_record 才询问）。前三类默认
+   自动上传（对应开关可关为弹窗询问），结果弹窗回显；上传时把
+   event.raw_data（evf4 二进制）原样传到雷网
    /api/public/v1/upload（multipart，Bearer token）。
 4. 上传响应透传雷网侧判定（firstBv/pbBv/noRecord/remaining），
    以服务端结果为准纠正本地记录的漂移（换电脑/网页上传）。
@@ -51,6 +52,15 @@ from .client import (
     token_expired,
 )
 from .config import DEFAULT_SITE_URL, SaoleiWangConfig
+from .records import (
+    LEVEL_KEYS,
+    LEVEL_NAMES,
+    RECORDS_VERSION as _RECORDS_VERSION,
+    calc_3bvs,
+    calc_stnb,
+    migrate_records_v2,
+    parse_records_v3,
+)
 from .widgets import (
     PHASE_IDLE,
     PHASE_LOGGED_IN,
@@ -64,18 +74,14 @@ from .widgets import (
 WIN_STATE = 6
 # 雷网仅收录标准模式（mode=0）录像，无猜等模式一律不弹窗
 STANDARD_MODE = 0
-# 3 初级 / 4 中级 / 5 高级（6 为自定义，雷网不收录）
-LEVEL_NAMES = {3: "初级", 4: "中级", 5: "高级"}
-LEVEL_KEYS = {3: "beg", 4: "int", 5: "exp"}
+# 3 初级 / 4 中级 / 5 高级（6 为自定义，雷网不收录）；LEVEL_NAMES /
+# LEVEL_KEYS / STNB 公式等纯函数在 records.py（可独立测试）
 
 # 轮询中允许的连续网络失败次数（超过即中止并提示）
 MAX_POLL_NET_ERRORS = 3
 
 _CREDENTIALS_FILE = "credentials.json"
 _RECORDS_FILE = "records.json"
-# 本地纪录文件版本：v2 = {version, levels: {level_key: {bv: 最快秒}}}
-# （BV 维度，对齐雷网 first_bv/pb_bv 口径）；v1 = {level: 最快秒}（已废弃）
-_RECORDS_VERSION = 2
 
 _PLUGIN_NAME = "SaoleiWang"
 
@@ -205,21 +211,23 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
                         and data.get("version") == _RECORDS_VERSION
                         and isinstance(data.get("levels"), dict)
                     ):
-                        self._records = {
-                            str(lv): {
-                                str(bv): float(t)
-                                for bv, t in bv_map.items()
-                                if isinstance(bv, (str, int))
-                                and isinstance(t, (int, float))
-                            }
-                            for lv, bv_map in data["levels"].items()
-                            if isinstance(bv_map, dict)
-                        }
+                        self._records = parse_records_v3(data["levels"])
+                    elif (
+                        isinstance(data, dict)
+                        and data.get("version") == 2
+                        and isinstance(data.get("levels"), dict)
+                    ):
+                        # v2（Time 单维度）：反算 3bvs/stnb 精确成立（同一局
+                        # 的派生值只依赖 bv / time / level），升级后即存 v3
+                        self._records = migrate_records_v2(
+                            data["levels"])
+                        self._save_records()
+                        self.logger.info("本地纪录已从 v2（Time 维度）升级为 v3（三维度）")
                     else:
-                        # v1（级别维度）或损坏数据：口径已废弃，按 BV 维度重开
+                        # v1（级别维度）或损坏数据：口径已废弃，按三维度重开
                         self.logger.info(
                             "本地纪录为旧版（级别维度）或未知格式，"
-                            "已按 BV 维度口径重新统计")
+                            "已按三维度口径重新统计")
                 except (OSError, json.JSONDecodeError, TypeError, ValueError):
                     self.logger.warning("纪录文件读取失败，重新开始统计")
 
@@ -422,26 +430,47 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             return
 
         level_key = LEVEL_KEYS[event.level]
+        rtime = float(event.rtime)
+        bvs = calc_3bvs(bv, rtime)
+        stnb = calc_stnb(bv, rtime, event.level)
+
         with self._lock:
             bv_map = self._records.setdefault(level_key, {})
             prev = bv_map.get(str(bv))
-            # 弹窗口径与雷网对齐：新BV（本地该BV首盘）或破本BV纪录
-            is_record = prev is None or event.rtime < prev
-            if is_record:
-                bv_map[str(bv)] = float(event.rtime)
+            if prev is None:
+                # 新BV（本地该BV首盘）：三维度全部首开
+                triggers = {"new_bv": True, "time_pb": True,
+                            "bvs": True, "stnb": True}
+                bv_map[str(bv)] = {"time": rtime, "3bvs": bvs, "stnb": stnb}
                 self._save_records()
+                self.logger.info(
+                    f"新收集 BV：{LEVEL_NAMES[event.level]} BV{bv} {rtime:.3f}s")
+            else:
+                triggers = {
+                    "new_bv": False,
+                    "time_pb": rtime < prev["time"],
+                    "bvs": bvs > prev["3bvs"],
+                    "stnb": stnb > prev["stnb"],
+                }
+                if any(triggers.values()):
+                    # 各维度分别取最优（同一局可同时刷多维度）
+                    bv_map[str(bv)] = {
+                        "time": min(prev["time"], rtime),
+                        "3bvs": max(prev["3bvs"], bvs),
+                        "stnb": max(prev["stnb"], stnb),
+                    }
+                    self._save_records()
+                    hit = "、".join(
+                        k for k, v in triggers.items() if v)
+                    self.logger.info(
+                        f"破本BV纪录（{hit}）：{LEVEL_NAMES[event.level]} "
+                        f"BV{bv} {rtime:.3f}s / 3bvs={bvs:.3f} / stnb={stnb:.1f}")
 
-        if not is_record:
+        is_non_record = prev is not None and not any(triggers.values())
+        if is_non_record and not (
+            self.other_info and self.other_info.ask_non_record
+        ):
             return
-
-        if prev is None:
-            self.logger.info(
-                f"新收集 BV：{LEVEL_NAMES[event.level]} BV{bv} "
-                f"{event.rtime:.3f}s")
-        else:
-            self.logger.info(
-                f"破本BV纪录：{LEVEL_NAMES[event.level]} BV{bv} "
-                f"{event.rtime:.3f}s（原 {prev:.3f}s）")
 
         token = str(self._credentials.get("token") or "")
         if not token:
@@ -456,30 +485,50 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             self.logger.info("扫雷网授权已过期，跳过上传")
             return
 
-        info = {
-            "level_name": LEVEL_NAMES[event.level],
-            "bv": bv,
-            "rtime": float(event.rtime),
-            "prev": prev,
-            "is_new_bv": prev is None,
-            "raw_data": bytes(event.raw_data),
-        }
+        info = self._build_info(event, bv, rtime, bvs, stnb, prev, triggers)
         # 弹窗与用户交互、配置读取都回到 GUI 主线程
         self.run_on_gui(self._dispatch_upload, info)
+
+    def _build_info(
+        self,
+        event: GameFinishedEvent,
+        bv: int,
+        rtime: float,
+        bvs: float,
+        stnb: float,
+        prev: dict | None,
+        triggers: dict,
+    ) -> dict:
+        return {
+            "level_name": LEVEL_NAMES[event.level],
+            "bv": bv,
+            "rtime": rtime,
+            "bvs": bvs,
+            "stnb": stnb,
+            "prev": prev,
+            "triggers": triggers,
+            "raw_data": bytes(event.raw_data),
+        }
 
     # ------------------------------------------------------------------
     # 上传（决策与询问在主线程，网络 IO 在后台线程）
     # ------------------------------------------------------------------
     def _dispatch_upload(self, info: dict) -> None:
-        """按配置分发：自动上传开关开 → 直接传；关 → 弹窗询问。"""
-        if self.other_info:
-            auto = (
-                self.other_info.auto_upload_new_bv
-                if info.get("is_new_bv")
-                else self.other_info.auto_upload_pb
-            )
+        """按配置分发：对应自动开关开 → 直接传；关 → 弹窗询问。
+
+        触发分类（高优先级在前）：新BV → time PB → 3BV/s/STNB 纪录；
+        非纪录（ask_non_record 路径进来）恒走弹窗询问。
+        """
+        triggers = info.get("triggers") or {}
+        if triggers.get("new_bv"):
+            auto = bool(self.other_info and self.other_info.auto_upload_new_bv)
+        elif triggers.get("time_pb"):
+            auto = bool(self.other_info and self.other_info.auto_upload_pb)
+        elif triggers.get("bvs") or triggers.get("stnb"):
+            auto = bool(
+                self.other_info and self.other_info.auto_upload_record)
         else:
-            auto = False  # 无配置容器时保守回退：逐次询问
+            auto = False  # 非纪录（用户开了询问开关）或无配置容器：弹窗
         if auto:
             self._start_upload_thread(info)
         else:
@@ -499,14 +548,29 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
 
     def _ask_upload(self, info: dict) -> None:
         prev = info.get("prev")
+        triggers = info.get("triggers") or {}
         if prev is None:
             record_text = (
                 f"{info['level_name']}首次完成 BV{info['bv']}："
                 f"{info['rtime']:.3f} 秒（新收集）")
-        else:
+        elif not any(triggers.values()):
             record_text = (
-                f"{info['level_name']}BV{info['bv']} 破个人纪录："
-                f"{info['rtime']:.3f} 秒（原 {prev:.3f} 秒）")
+                f"{info['level_name']}BV{info['bv']}：{info['rtime']:.3f} 秒"
+                f"（未破本地纪录）")
+        else:
+            parts = []
+            if triggers.get("time_pb"):
+                parts.append(
+                    f"Time {info['rtime']:.3f}s（原 {prev['time']:.3f}s）")
+            if triggers.get("bvs"):
+                parts.append(
+                    f"3BV/s {info['bvs']:.3f}（原 {prev['3bvs']:.3f}）")
+            if triggers.get("stnb"):
+                parts.append(
+                    f"STNB {info['stnb']:.1f}（原 {prev['stnb']:.1f}）")
+            record_text = (
+                f"{info['level_name']}BV{info['bv']} 破纪录："
+                + "，".join(parts))
         answer = QMessageBox.question(
             self._widget,
             "上传录像",

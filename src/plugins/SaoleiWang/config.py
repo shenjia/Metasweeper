@@ -27,12 +27,23 @@ class SaoleiWangConfig(OtherInfoBase):
         placeholder=DEFAULT_SITE_URL,
     )
 
-    ask_on_record = BoolConfig(
+    auto_upload_new_bv = BoolConfig(
         default=True,
-        label=_translate("Form", "破纪录时询问上传"),
+        label=_translate("Form", "自动上传新BV录像"),
         description=_translate(
             "Form",
-            "仅标准模式、正式且公平的初/中/高级胜局会触发；未连接账号不弹窗",
+            "首次完成某 BV（新收集）时直接上传，不弹窗询问；"
+            "关闭则弹窗询问是否上传",
+        ),
+    )
+
+    auto_upload_pb = BoolConfig(
+        default=True,
+        label=_translate("Form", "自动上传破纪录录像"),
+        description=_translate(
+            "Form",
+            "破本 BV 个人最快纪录（PB）时直接上传，不弹窗询问；"
+            "关闭则弹窗询问是否上传",
         ),
     )
 

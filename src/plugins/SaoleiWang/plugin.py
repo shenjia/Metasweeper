@@ -11,9 +11,11 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
    标准模式（mode=0）、正式且公平（is_official/is_fair）、初/中/高级
    （level=3/4/5）的胜局（game_state=6）。
 3. 按「级别 + 3BV」维度维护本地最快纪录（与雷网 first_bv/pb_bv 口径
-   对齐）：新BV（本地该BV首盘）或 破本BV纪录 时弹窗询问是否上传，
-   用户同意后在后台线程把 event.raw_data（evf4 二进制）原样上传到
-   雷网 /api/public/v1/upload（multipart，Bearer token）。
+   对齐）：新BV（本地该BV首盘）或 破本BV纪录（PB）时上传——
+   「自动上传新BV录像 / 破纪录录像」开关默认开：直接后台上传，结果
+   弹窗回显（成功含雷网侧判定，失败含原因）；开关关闭则改为弹窗询问。
+   上传时把 event.raw_data（evf4 二进制）原样传到雷网
+   /api/public/v1/upload（multipart，Bearer token）。
 4. 上传响应透传雷网侧判定（firstBv/pbBv/noRecord/remaining），
    以服务端结果为准纠正本地记录的漂移（换电脑/网页上传）。
 
@@ -107,8 +109,8 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             author="saolei.wang",
             description=(
                 "连接扫雷网账户（浏览器一键授权，无需复制令牌）；标准模式公平"
-                "胜局新收集 BV 或破本 BV 纪录时，弹窗询问并一键把 evf 录像"
-                "上传到 saolei.wang"
+                "胜局新收集 BV 或破本 BV 纪录（PB）时自动上传 evf 录像到"
+                " saolei.wang，结果弹窗回显（可在插件设置中改为逐次询问）"
             ),
             icon=QIcon(str(Path(__file__).resolve().with_name("icon.svg"))),
             window_mode=WindowMode.TAB,
@@ -417,17 +419,14 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         token = str(self._credentials.get("token") or "")
         if not token:
             # 未连接账号不弹窗，避免打断游戏节奏；面板上有连接入口
-            self.logger.info("未连接扫雷网账号，跳过上传询问")
+            self.logger.info("未连接扫雷网账号，跳过上传")
             return
         expires_at = self._credentials.get("expires_at")
         if not isinstance(expires_at, (int, float)) or token_expired(float(expires_at)):
             if not self._expired_notified:
                 self._expired_notified = True
                 self._refresh_widget_status()
-            self.logger.info("扫雷网授权已过期，跳过上传询问")
-            return
-
-        if self.other_info and not self.other_info.ask_on_record:
+            self.logger.info("扫雷网授权已过期，跳过上传")
             return
 
         info = {
@@ -435,14 +434,42 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             "bv": bv,
             "rtime": float(event.rtime),
             "prev": prev,
+            "is_new_bv": prev is None,
             "raw_data": bytes(event.raw_data),
         }
-        # 弹窗与用户交互必须回到 GUI 主线程
-        self.run_on_gui(self._ask_upload, info)
+        # 弹窗与用户交互、配置读取都回到 GUI 主线程
+        self.run_on_gui(self._dispatch_upload, info)
 
     # ------------------------------------------------------------------
-    # 上传（询问在主线程，网络 IO 在后台线程）
+    # 上传（决策与询问在主线程，网络 IO 在后台线程）
     # ------------------------------------------------------------------
+    def _dispatch_upload(self, info: dict) -> None:
+        """按配置分发：自动上传开关开 → 直接传；关 → 弹窗询问。"""
+        if self.other_info:
+            auto = (
+                self.other_info.auto_upload_new_bv
+                if info.get("is_new_bv")
+                else self.other_info.auto_upload_pb
+            )
+        else:
+            auto = False  # 无配置容器时保守回退：逐次询问
+        if auto:
+            self._start_upload_thread(info)
+        else:
+            self._ask_upload(info)
+
+    def _start_upload_thread(self, info: dict) -> None:
+        if self._uploading:
+            self.logger.info("已有录像正在上传，跳过本次自动上传")
+            return
+        thread = threading.Thread(
+            target=self._do_upload,
+            args=(info["raw_data"],),
+            daemon=True,
+            name="SaoleiWangUpload",
+        )
+        thread.start()
+
     def _ask_upload(self, info: dict) -> None:
         prev = info.get("prev")
         if prev is None:

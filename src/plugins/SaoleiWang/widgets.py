@@ -73,8 +73,11 @@ class SaoleiWangWidget(QWidget):
             "SaoleiWang",
             "点击「连接扫雷网账号」会打开浏览器跳转到扫雷网授权页，在页面中点「允许」"
             "即可完成绑定（授权 90 天有效，账号密码只在扫雷网页面输入，插件不经手）。\n"
-            "仅当标准模式、正式且公平的初/中/高级胜局新收集 BV 或破本 BV 纪录时，"
-            "才会弹窗询问是否把 evf 录像上传到 saolei.wang。无猜等其余模式的录像站点暂不收录。"))
+            "仅标准模式、正式且公平的初/中/高级胜局参与上传：新收集 BV 或破本 BV "
+            "纪录（PB）时自动把 evf 录像上传到 saolei.wang，结果弹窗回显；"
+            "无猜等其余模式的录像站点暂不收录。\n"
+            "上传行为可在「插件列表右键 → 设置…」中调整：自动上传新BV/破纪录"
+            "录像（默认开），或改为每次弹窗询问。"))
         intro.setWordWrap(True)
         group_layout.addWidget(intro)
         layout.addWidget(group)

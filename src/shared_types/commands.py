@@ -152,13 +152,20 @@ class PluginOverlayCommand(BaseCommand, tag="plugin_overlay"):
     """插件浮层显示指令（纯 UI，不影响棋盘与成绩，不计作弊开关）。
 
     在游戏主窗口右下角显示一个浮层标签（如「N人旁观」），悬停可看气泡
-    详情（Qt 原生 tooltip，多行纯文本）。每个 channel 独立一个浮层，
-    同 channel 后发覆盖前发；预留多插件/多功能共用。
+    详情。每个 channel 独立一个浮层，同 channel 后发覆盖前发；预留
+    多插件/多功能共用。浮层与气泡均为游戏主控件的 child，随窗口
+    移动/缩放自动跟随。
 
     Attributes:
         channel: 通道名（空按 "default" 处理；不同通道各自独立浮层）
         text: 标签文字
-        tooltip: 悬停气泡内容（多行纯文本；空则无气泡）
+        tooltip: 悬停气泡内容。两种形态：
+            · 多行纯文本（空则无气泡）→ 通用浮层 + Qt 原生 tooltip；
+            · 结构化 JSON（2026-12-13 v2）
+              {"kind":"watchers","count":N,"rows":[{"n":姓名,"t":军衔,
+              "m":已旁观分钟},…]} → 主程序渲染雷网 saolei.wang 同款
+              旁观徽标（脉冲绿点 +「N人正在旁观」）与名单气泡卡片；
+              解析失败回落纯文本形态。
         visible: False 时立即隐藏该通道浮层（浮层保留复用不销毁）
         msec: 大于 0 时显示该毫秒数后自动隐藏（0 = 不自动隐藏）
     """

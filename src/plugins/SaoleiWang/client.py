@@ -154,6 +154,23 @@ class WatchersResult:
     minutes: list[int] = field(default_factory=list)
 
 
+def split_name_title(combined: str) -> tuple[str, str]:
+    """拆雷网 /api/watchers 名单行「中文名(军衔)」→ (中文名, 军衔)。
+
+    服务端拼接口径：半角括号且总在行尾；名字本身含半角括号时取最后
+    一个左括号分界，保证军衔侧不被污染。无括号/括号不闭合/名字为空 →
+    (原文, "")。纯函数便于独立测试；浮层气泡按「姓名 + 军衔」分列渲染。
+    """
+    if combined.endswith(")"):
+        idx = combined.rfind("(")
+        if idx > 0:
+            name = combined[:idx].strip()
+            title = combined[idx + 1:-1].strip()
+            if name:
+                return name, title
+    return combined, ""
+
+
 def token_expired(expires_at: float, margin_sec: int = 300) -> bool:
     """token 已过期或即将过期（留 margin 秒余量）。无过期时间视为过期。"""
     if not expires_at or expires_at <= 0:

@@ -74,6 +74,7 @@ from .client import (
     WatchersResult,
     api_key_valid,
     load_api_key,
+    split_name_title,
     token_expired,
 )
 from .config import DEFAULT_SITE_URL, SaoleiWangConfig
@@ -867,16 +868,23 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         """GUI 线程：把旁观状态发到游戏主窗口浮层（PluginOverlayCommand）。
 
         entries: [(「中文名(军衔)」, 已旁观分钟数), …]，与雷网返回对齐。
+        tooltip 装结构化 JSON（2026-12-13 v2，主程序解析后渲染雷网同款
+        徽标 + 名单气泡）：「中文名(军衔)」拆成 n/t 两列，m 为分钟数；
+        旧版主程序不识别该格式时回落纯文本 tooltip 显示 text。
         """
         if count <= 0 or not entries:
             self.send_command(PluginOverlayCommand(
                 channel=WATCHERS_OVERLAY_CHANNEL, visible=False))
             return
+        rows = []
+        for combined, minutes in entries:
+            name, title = split_name_title(str(combined))
+            rows.append({"n": name, "t": title, "m": int(minutes)})
+        tooltip = json.dumps(
+            {"kind": "watchers", "count": int(count), "rows": rows},
+            ensure_ascii=False, separators=(",", ":"))
         text = QGuiApplication.translate(
-            "SaoleiWang", "%n 人旁观", "", count)
-        tooltip = "\n".join(
-            f"{name}　{QGuiApplication.translate('SaoleiWang', '%n 分钟', '', int(m))}"
-            for name, m in entries)
+            "SaoleiWang", "%n 人正在旁观", "", count)
         self.send_command(PluginOverlayCommand(
             channel=WATCHERS_OVERLAY_CHANNEL,
             text=text,

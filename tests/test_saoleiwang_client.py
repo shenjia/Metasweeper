@@ -552,3 +552,38 @@ class TestLiveWatchFlow:
         assert not c.upload_live(TOKEN, "g", b"").ok
         assert c.upload_live("", "g", b"x").status == 401
         assert c.fetch_watchers("").status == 401
+
+
+# ----------------------------------------------------------------------
+# split_name_title（/api/watchers 名单行「中文名(军衔)」拆列）
+# ----------------------------------------------------------------------
+
+class TestSplitNameTitle:
+    def test_normal(self):
+        assert client.split_name_title("张三(中将)") == ("张三", "中将")
+
+    def test_name_contains_parens(self):
+        # 名字本身含半角括号：取最后一个左括号分界，军衔侧不被污染
+        assert client.split_name_title("小雷(菜鸟)粉丝(少尉)") == \
+            ("小雷(菜鸟)粉丝", "少尉")
+
+    def test_no_parens(self):
+        assert client.split_name_title("张三") == ("张三", "")
+
+    def test_unclosed(self):
+        assert client.split_name_title("张三(中将") == ("张三(中将", "")
+
+    def test_leading_paren_only(self):
+        # 左括号在行首（idx=0）→ 名字为空，按原文回落
+        assert client.split_name_title("(中将)") == ("(中将)", "")
+
+    def test_strip_internal_whitespace(self):
+        # 名字与括号间有空格：两侧 strip 后归位
+        assert client.split_name_title("张三 (中将)") == ("张三", "中将")
+
+    def test_empty_title(self):
+        # 军衔为空串：名字保留、军衔空（气泡不画军衔列）
+        assert client.split_name_title("张三()") == ("张三", "")
+
+    def test_empty_string(self):
+        assert client.split_name_title("") == ("", "")

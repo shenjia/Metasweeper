@@ -125,12 +125,39 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         self._widget.connect_requested.connect(self._on_connect_requested)
         self._widget.cancel_requested.connect(self._on_cancel_requested)
         self._widget.logout_requested.connect(self._on_logout_requested)
+        self._widget.config_toggled.connect(self._on_config_toggled)
+        # 任何途径改配置（含右键「设置…」对话框）→ 面板勾选联动刷新
+        self.config_changed.connect(self._on_config_changed_signal)
         return self._widget
+
+    @Slot(str, object)
+    def _on_config_changed_signal(self, name: str, value: object) -> None:
+        if self._widget is not None and name in SaoleiWangWidget.PANEL_CONFIG_KEYS:
+            self._widget.set_config_values({name: bool(value)})
 
     def on_initialized(self) -> None:
         self._client = self._build_client()
         self._load_stores()
         self._refresh_widget_status()
+        self._sync_widget_config()
+
+    @Slot(str, bool)
+    def _on_config_toggled(self, key: str, value: bool) -> None:
+        """面板内开关切换：写回配置并立即持久化（GUI 线程）。"""
+        if self.other_info and hasattr(self.other_info, key):
+            setattr(self.other_info, key, value)
+            self.save_config()
+            self.logger.info(f"配置已更新并保存：{key} = {value}")
+
+    def _sync_widget_config(self) -> None:
+        """把当前配置值同步到面板开关勾选状态（静默）。"""
+        if self.other_info and self._widget is not None:
+            values = {
+                key: bool(getattr(self.other_info, key))
+                for key in self._widget.PANEL_CONFIG_KEYS
+                if hasattr(self.other_info, key)
+            }
+            self._widget.set_config_values(values)
 
     def on_shutdown(self) -> None:
         # 中止轮询线程（daemon 线程不阻塞退出）；数据均在变更时落盘

@@ -14,6 +14,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
+    QCheckBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -41,6 +42,11 @@ class SaoleiWangWidget(QWidget):
     connect_requested = Signal()  # 发起设备授权流
     cancel_requested = Signal()  # 取消轮询
     logout_requested = Signal()
+    # 面板内开关切换（配置键, 新值）——插件写回 other_info 并持久化
+    config_toggled = Signal(str, bool)
+
+    # 面板内直接暴露的配置键（site_url 等高级项留在右键「设置…」对话框）
+    PANEL_CONFIG_KEYS = ("auto_upload_new_bv", "auto_upload_pb", "open_page_after_upload")
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -74,13 +80,30 @@ class SaoleiWangWidget(QWidget):
             "点击「连接扫雷网账号」会打开浏览器跳转到扫雷网授权页，在页面中点「允许」"
             "即可完成绑定（授权 90 天有效，账号密码只在扫雷网页面输入，插件不经手）。\n"
             "仅标准模式、正式且公平的初/中/高级胜局参与上传：新收集 BV 或破本 BV "
-            "纪录（PB）时自动把 evf 录像上传到 saolei.wang，结果弹窗回显；"
+            "纪录（PB）时把 evf 录像上传到 saolei.wang，结果弹窗回显；"
             "无猜等其余模式的录像站点暂不收录。\n"
-            "上传行为可在「插件列表右键 → 设置…」中调整：自动上传新BV/破纪录"
-            "录像（默认开），或改为每次弹窗询问。"))
+            "下方开关关闭时改为逐次弹窗询问；站点地址等更多设置在"
+            "「插件列表右键 → 设置…」中。"))
         intro.setWordWrap(True)
         group_layout.addWidget(intro)
         layout.addWidget(group)
+
+        # ── 上传设置（面板内直改，写回插件配置并即时生效）──
+        settings_group = QGroupBox(_translate("SaoleiWang", "上传设置"))
+        settings_layout = QVBoxLayout(settings_group)
+        self._config_checks: dict[str, QCheckBox] = {}
+        labels = {
+            "auto_upload_new_bv": "自动上传新BV录像（首次完成该 BV 直接上传）",
+            "auto_upload_pb": "自动上传破纪录录像（破本 BV 个人最快直接上传）",
+            "open_page_after_upload": "上传成功后打开网站",
+        }
+        for key in self.PANEL_CONFIG_KEYS:
+            check = QCheckBox(_translate("SaoleiWang", labels[key]))
+            check.toggled.connect(
+                lambda checked, k=key: self.config_toggled.emit(k, checked))
+            self._config_checks[key] = check
+            settings_layout.addWidget(check)
+        layout.addWidget(settings_group)
 
         layout.addStretch(1)
         self._apply_phase()
@@ -100,6 +123,15 @@ class SaoleiWangWidget(QWidget):
         if self._phase == PHASE_POLLING:
             self._status_label.setText(
                 STATUS_POLLING_FMT.format(remaining=remaining))
+
+    def set_config_values(self, values: dict) -> None:
+        """同步面板开关的勾选状态（静默，不触发 config_toggled）。"""
+        for key, value in values.items():
+            check = self._config_checks.get(key)
+            if check is not None:
+                check.blockSignals(True)
+                check.setChecked(bool(value))
+                check.blockSignals(False)
 
     # ------------------------------------------------------------------
     # 内部

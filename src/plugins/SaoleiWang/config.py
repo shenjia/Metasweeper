@@ -32,8 +32,7 @@ class SaoleiWangConfig(OtherInfoBase):
         label=_translate("Form", "自动上传新BV录像"),
         description=_translate(
             "Form",
-            "首次完成某 BV（新收集）时直接上传，不弹窗询问；"
-            "关闭则弹窗询问是否上传",
+            "首次完成某 BV（新收集）时直接上传；关闭则不上传（静默跳过）",
         ),
     )
 
@@ -42,8 +41,7 @@ class SaoleiWangConfig(OtherInfoBase):
         label=_translate("Form", "自动上传新PB录像"),
         description=_translate(
             "Form",
-            "创本 BV 个人最好成绩（新 PB）时直接上传，不弹窗询问；"
-            "关闭则弹窗询问是否上传",
+            "创本 BV 个人最好成绩（新 PB）时直接上传；关闭则不上传（静默跳过）",
         ),
     )
 
@@ -52,8 +50,8 @@ class SaoleiWangConfig(OtherInfoBase):
         label=_translate("Form", "自动上传纪录录像（Time、3BVs、STNB）"),
         description=_translate(
             "Form",
-            "创本 BV 的 3BV/s / STNB 纪录（雷网排行维度）时直接上传，不弹窗"
-            "询问；Time 维度破纪录由「新PB」开关负责自动上传；关闭则弹窗询问",
+            "创本 BV 的 3BV/s / STNB 纪录（雷网排行维度）时直接上传；Time 维度"
+            "破纪录由「新PB」开关负责；关闭则不上传（静默跳过）",
         ),
     )
 

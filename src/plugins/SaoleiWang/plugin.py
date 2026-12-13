@@ -13,8 +13,8 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
 3. 按「级别 + 3BV」维度维护本地三维度纪录（Time / 3BV/s / STNB，
    STNB 公式与雷网 replay-core.ts 胜局口径逐项对齐）：触发上传的四类——
    新BV（本地该BV首盘）、新PB（Time 最快）、纪录（3BV/s 或 STNB 最快，
-   雷网排行维度）、非纪录（需开 ask_non_record 才询问）。前三类默认
-   自动上传（对应开关可关为弹窗询问），结果弹窗回显；上传时把
+   雷网排行维度）、非纪录（需开 ask_non_record 才询问）。前三类由对应
+   开关决定自动上传与否，开关关=静默跳过不弹窗，结果弹窗回显；上传时把
    event.raw_data（evf4 二进制）原样传到雷网
    /api/public/v1/upload（multipart，Bearer token）。
 4. 上传响应透传雷网侧判定（firstBv/pbBv/noRecord/remaining），
@@ -601,10 +601,12 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
     # 上传（决策与询问在主线程，网络 IO 在后台线程）
     # ------------------------------------------------------------------
     def _dispatch_upload(self, info: dict) -> None:
-        """按配置分发：对应自动开关开 → 直接传；关 → 弹窗询问。
+        """按配置分发：对应自动开关开 → 直接传；关 → 静默跳过不弹窗。
 
-        触发分类（高优先级在前）：新BV → time PB → 3BV/s/STNB 纪录；
-        非纪录（ask_non_record 路径进来）恒走弹窗询问。
+        触发分类：新BV → time PB → 3BV/s/STNB 纪录，各自由对应开关
+        决定是否自动上传；开关关=不上传且不询问（2026-12-13 张老师：
+        全关时应完全静默，弹窗兜底只留给非纪录局）。非纪录局
+        （ask_non_record 开启时才会走到这里）恒走弹窗询问。
         """
         triggers = info.get("triggers") or {}
         if triggers.get("new_bv"):
@@ -615,9 +617,13 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             auto = bool(
                 self.other_info and self.other_info.auto_upload_record)
         else:
-            auto = False  # 非纪录（用户开了询问开关）或无配置容器：弹窗
+            auto = False  # 非纪录（ask_non_record 开启路径）或无配置容器
         if auto:
             self._start_upload_thread(info)
+        elif any(triggers.values()):
+            # 纪录局但对应自动开关关：静默跳过（不弹窗打断）
+            self.logger.info(
+                "破纪录但对应自动上传开关未开启，静默跳过上传")
         else:
             self._ask_upload(info)
 

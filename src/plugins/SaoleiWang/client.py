@@ -22,6 +22,11 @@
      → {ok, firstBv, pbBv, pbPrev, noRecord, remaining, celebrate}
      firstBv=本玩家首次完成本BV（新收集）；pbBv=破本BV个人最好成绩。
      站点侧校验：≤500KB、md5 去重、标准模式、初/中/高级、胜局等。
+
+纪录预检（2026-12-13）：POST /api/public/v1/record_check（JSON，Bearer token）
+     → {ok, noRecord, firstBv, pbBv, pbPrev, prevBest}
+     上传前先问雷网「这局算不算纪录」——判定以雷网库为准，本地不再维护
+     纪录库（换电脑/网页上传会漂移）。请求 {level, bv, timeMs}，不传文件。
 """
 from __future__ import annotations
 
@@ -49,6 +54,7 @@ API_KEY_FILENAME = "api_key.txt"
 CONNECT_START_PATH = "/api/public/v1/connect/start"
 CONNECT_POLL_PATH = "/api/public/v1/connect/poll"
 UPLOAD_PATH = "/api/public/v1/upload"
+RECORD_CHECK_PATH = "/api/public/v1/record_check"
 
 # 旁观端点（2026-12-13；站内自用通道，Bearer 用户 token 鉴权，无 X-Api-Key）
 WATCH_UPLOAD_PATH = "/api/watch/upload"
@@ -137,6 +143,27 @@ class UploadResult:
     status: int = 0
     message: str = ""
     payload: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class RecordCheckResult:
+    """record_check 预检结果：雷网库口径的「本局算不算纪录」判定。
+
+    判定与正式上传链路完全同源（同 SQL：status<>BANNED、不钳下限、
+    不跳运气盘），只读不落库。no_record=低于级别 3BV 下限的运气盘；
+    first_bv=本玩家首次完成该 BV；pb_bv=破本BV个人最好成绩（同 BV 桶内
+    Time/3BV/s/STNB 三维度单调等价，pb 即三维度全破）；prev_best_ms=
+    该 BV 现最快成绩（毫秒，无历史为 0，弹窗展示原纪录用）。
+    status=401 时 token 失效，调用方应清凭据。
+    """
+    ok: bool
+    status: int = 0
+    message: str = ""
+    no_record: bool = False
+    first_bv: bool = False
+    pb_bv: bool = False
+    pb_prev_ms: int = 0
+    prev_best_ms: int = 0
 
 
 @dataclass
@@ -380,6 +407,72 @@ class SaoleiWangClient:
             message = str(data.get("error") or f"HTTP {status}")
             return UploadResult(ok=False, status=status, message=message, payload=data)
         return UploadResult(ok=True, status=status, message="上传成功", payload=data)
+
+    def record_check(
+        self, token: str, level: str, bv: int, time_ms: int
+    ) -> RecordCheckResult:
+        """上传前纪录预检（Bearer token，JSON 请求、不传文件）。
+
+        协议：POST /api/public/v1/record_check，body={level, bv, timeMs}。
+        服务端按雷网库判定（与正式上传链路同源 SQL），响应
+        {noRecord, firstBv, pbBv, pbPrev, prevBest}。判定失败（网络/HTTP
+        错误）由调用方决定降级策略——本方法不做静默兜底，如实上抛状态。
+        """
+        if not token:
+            return RecordCheckResult(ok=False, status=401, message="未登录")
+        if not isinstance(bv, int) or bv <= 0 or not isinstance(time_ms, int) \
+                or time_ms <= 0:
+            return RecordCheckResult(ok=False, message="bv/timeMs 必须为正整数")
+        url = f"{self._site_url}{RECORD_CHECK_PATH}"
+        payload = json.dumps(
+            {"level": level, "bv": int(bv), "timeMs": int(time_ms)},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                **self._common_headers(),
+                "Authorization": f"Bearer {token}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout_sec) as resp:
+                status = int(getattr(resp, "status", 200))
+                raw = resp.read()
+        except urllib.error.HTTPError as e:
+            return RecordCheckResult(
+                ok=False, status=e.code, message=_read_json_error(e))
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            return RecordCheckResult(
+                ok=False, status=-1, message=f"网络错误：{e}")
+
+        data = _read_json_body(raw)
+        if status != 200 or data.get("ok") is not True:
+            message = str(data.get("error") or f"HTTP {status}")
+            return RecordCheckResult(ok=False, status=status, message=message)
+
+        def _flag(key: str) -> bool:
+            v = data.get(key)
+            return v == 1 or v is True
+
+        def _ms(key: str) -> int:
+            v = data.get(key)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+                return int(v)
+            return 0
+
+        return RecordCheckResult(
+            ok=True,
+            status=status,
+            no_record=_flag("noRecord"),
+            first_bv=_flag("firstBv"),
+            pb_bv=_flag("pbBv"),
+            pb_prev_ms=_ms("pbPrev"),
+            prev_best_ms=_ms("prevBest"),
+        )
 
     # ------------------------------------------------------------------
     # 旁观（2026-12-13）：练习录像暂存围观 + 旁观者名单

@@ -10,11 +10,16 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
 2. 每局结束后（GameFinishedEvent，工作线程）筛选「可上传」对局：
    标准模式（mode=0）、正式且公平（is_official/is_fair）、初/中/高级
    （level=3/4/5）的胜局（game_state=6）。
-3. 按「级别 + 3BV」维度维护本地三维度纪录（Time / 3BV/s / STNB，
-   STNB 公式与雷网 replay-core.ts 胜局口径逐项对齐）：触发上传的四类——
-   新BV（本地该BV首盘）、新PB（Time 最快）、纪录（3BV/s 或 STNB 最快，
-   雷网排行维度）、非纪录（需开 ask_non_record 才询问）。前三类由对应
-   开关决定自动上传与否，开关关=静默跳过不弹窗，结果弹窗回显；上传时把
+3. 纪录判定以雷网库为准（2026-12-13 张老师定，本地纪录追踪已退役——
+   本地库在换电脑/网页上传后会漂移）：后台线程先调
+   /api/public/v1/record_check 预检（level/bv/timeMs，JSON 不传文件），
+   服务端返回 firstBv（首次完成本 BV）/ pbBv（破本BV最好成绩；同 BV
+   桶内 Time/3BV/s/STNB 三维度单调等价，pb 即三维度全破）/ noRecord。
+   触发分类与开关映射：新BV → auto_upload_new_bv；破本BV纪录 →
+   auto_upload_pb 或 auto_upload_record 任一开即传；非纪录局 →
+   ask_non_record 开才弹窗询问。开关关=静默跳过不弹窗；预检失败
+   （网络/服务端不可用）静默跳过不上传。弹窗「原纪录」用服务端返回的
+   prevBest（毫秒，3BV/s 与 STNB 原值由该局派生精确反算）。上传时把
    event.raw_data（evf4 二进制）原样传到雷网
    /api/public/v1/upload（multipart，Bearer token）。
 4. 上传响应透传雷网侧判定（firstBv/pbBv/noRecord/remaining），
@@ -69,6 +74,7 @@ from .client import (
     POLL_EXPIRED,
     POLL_INVALID,
     POLL_PENDING,
+    RecordCheckResult,
     SaoleiWangClient,
     UploadResult,
     WatchersResult,
@@ -81,11 +87,8 @@ from .config import DEFAULT_SITE_URL, SaoleiWangConfig
 from .records import (
     LEVEL_KEYS,
     LEVEL_NAMES,
-    RECORDS_VERSION as _RECORDS_VERSION,
     calc_3bvs,
     calc_stnb,
-    migrate_records_v2,
-    parse_records_v3,
 )
 from .widgets import (
     PHASE_IDLE,
@@ -114,7 +117,6 @@ WATCHERS_POLL_SEC = 30
 WATCHERS_OVERLAY_CHANNEL = "saoleiwang_watchers"
 
 _CREDENTIALS_FILE = "credentials.json"
-_RECORDS_FILE = "records.json"
 
 _PLUGIN_NAME = "SaoleiWang"
 
@@ -128,11 +130,11 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         self._widget: SaoleiWangWidget | None = None
         # {uid, username, token, expires_at}
         self._credentials: dict[str, Any] = {}
-        # {beg/int/exp: {bv(字符串): 最快用时秒}}
-        self._records: dict[str, dict[str, float]] = {}
         self._lock = threading.Lock()
         self._uploading = False
         self._expired_notified = False
+        # 纪录预检互斥旗（与上传互斥旗独立：预检是判定阶段，每局一次）
+        self._checking = False
         # 旁观：live 上传互斥旗（与正式上传互不影响）
         self._live_uploading = False
         # 旁观状态轮询：GUI 线程 QTimer + 后台拉取互斥旗
@@ -279,35 +281,9 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
                         self._credentials = data
                 except (OSError, json.JSONDecodeError, TypeError):
                     self.logger.warning("凭据文件读取失败，按未登录处理")
-            records_path = self.data_dir / _RECORDS_FILE
-            if records_path.exists():
-                try:
-                    data = json.loads(
-                        records_path.read_text(encoding="utf-8"))
-                    if (
-                        isinstance(data, dict)
-                        and data.get("version") == _RECORDS_VERSION
-                        and isinstance(data.get("levels"), dict)
-                    ):
-                        self._records = parse_records_v3(data["levels"])
-                    elif (
-                        isinstance(data, dict)
-                        and data.get("version") == 2
-                        and isinstance(data.get("levels"), dict)
-                    ):
-                        # v2（Time 单维度）：反算 3bvs/stnb 精确成立（同一局
-                        # 的派生值只依赖 bv / time / level），升级后即存 v3
-                        self._records = migrate_records_v2(
-                            data["levels"])
-                        self._save_records()
-                        self.logger.info("本地纪录已从 v2（Time 维度）升级为 v3（三维度）")
-                    else:
-                        # v1（级别维度）或损坏数据：口径已废弃，按三维度重开
-                        self.logger.info(
-                            "本地纪录为旧版（级别维度）或未知格式，"
-                            "已按三维度口径重新统计")
-                except (OSError, json.JSONDecodeError, TypeError, ValueError):
-                    self.logger.warning("纪录文件读取失败，重新开始统计")
+        # 旧版 records.json（本地纪录追踪）已于 2026-12-13 退役：纪录判定
+        # 全部走雷网 record_check 预检（以服务端为准）。历史文件不再读取、
+        # 不再写入（留在数据目录无害，用户可自行删除）
 
     def _save_credentials(self) -> None:
         path = self.data_dir / _CREDENTIALS_FILE
@@ -318,17 +294,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             )
         except OSError as e:
             self.logger.warning(f"凭据保存失败：{e}")
-
-    def _save_records(self) -> None:
-        path = self.data_dir / _RECORDS_FILE
-        data = {"version": _RECORDS_VERSION, "levels": self._records}
-        try:
-            path.write_text(
-                json.dumps(data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        except OSError as e:
-            self.logger.warning(f"纪录保存失败：{e}")
 
     # ------------------------------------------------------------------
     # 设备授权流（connect_requested 经信号投递到插件工作线程，
@@ -516,47 +481,12 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         if bv <= 0:
             return
 
-        level_key = LEVEL_KEYS[event.level]
-        rtime = float(event.rtime)
-        bvs = calc_3bvs(bv, rtime)
-        stnb = calc_stnb(bv, rtime, event.level)
-
-        with self._lock:
-            bv_map = self._records.setdefault(level_key, {})
-            prev = bv_map.get(str(bv))
-            if prev is None:
-                # 新BV（本地该BV首盘）：三维度全部首开
-                triggers = {"new_bv": True, "time_pb": True,
-                            "bvs": True, "stnb": True}
-                bv_map[str(bv)] = {"time": rtime, "3bvs": bvs, "stnb": stnb}
-                self._save_records()
-                self.logger.info(
-                    f"新收集 BV：{LEVEL_NAMES[event.level]} BV{bv} {rtime:.3f}s")
-            else:
-                triggers = {
-                    "new_bv": False,
-                    "time_pb": rtime < prev["time"],
-                    "bvs": bvs > prev["3bvs"],
-                    "stnb": stnb > prev["stnb"],
-                }
-                if any(triggers.values()):
-                    # 各维度分别取最优（同一局可同时刷多维度）
-                    bv_map[str(bv)] = {
-                        "time": min(prev["time"], rtime),
-                        "3bvs": max(prev["3bvs"], bvs),
-                        "stnb": max(prev["stnb"], stnb),
-                    }
-                    self._save_records()
-                    hit = "、".join(
-                        k for k, v in triggers.items() if v)
-                    self.logger.info(
-                        f"破本BV纪录（{hit}）：{LEVEL_NAMES[event.level]} "
-                        f"BV{bv} {rtime:.3f}s / 3bvs={bvs:.3f} / stnb={stnb:.1f}")
-
-        is_non_record = prev is not None and not any(triggers.values())
-        if is_non_record and not (
-            self.other_info and self.other_info.ask_non_record
-        ):
+        cfg = self.other_info
+        if not cfg:
+            return
+        # 四个上传相关开关全关 → 无任何上传可能，直接跳过（省一次预检网络往返）
+        if not (cfg.auto_upload_new_bv or cfg.auto_upload_pb
+                or cfg.auto_upload_record or cfg.ask_non_record):
             return
 
         token = str(self._credentials.get("token") or "")
@@ -572,30 +502,93 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             self.logger.info("扫雷网授权已过期，跳过上传")
             return
 
-        info = self._build_info(event, bv, rtime, bvs, stnb, prev, triggers)
-        # 弹窗与用户交互、配置读取都回到 GUI 主线程
-        self.run_on_gui(self._dispatch_upload, info)
-
-    def _build_info(
-        self,
-        event: GameFinishedEvent,
-        bv: int,
-        rtime: float,
-        bvs: float,
-        stnb: float,
-        prev: dict | None,
-        triggers: dict,
-    ) -> dict:
-        return {
+        rtime = float(event.rtime)
+        time_ms = int(round(rtime * 1000))
+        if time_ms <= 0:
+            return
+        info = {
+            "level_key": LEVEL_KEYS[event.level],
             "level_name": LEVEL_NAMES[event.level],
+            "level": event.level,
             "bv": bv,
             "rtime": rtime,
-            "bvs": bvs,
-            "stnb": stnb,
-            "prev": prev,
-            "triggers": triggers,
+            "bvs": calc_3bvs(bv, rtime),
+            "stnb": calc_stnb(bv, rtime, event.level),
+            "time_ms": time_ms,
             "raw_data": bytes(event.raw_data),
         }
+        # 纪录预检是网络 IO：后台线程执行，结果回 GUI 线程分发
+        self._start_check_thread(token, info)
+
+    def _start_check_thread(self, token: str, info: dict) -> None:
+        if self._checking:
+            self.logger.info("上一局纪录预检仍在进行，跳过本次预检")
+            return
+        self._checking = True
+        threading.Thread(
+            target=self._do_record_check,
+            args=(token, info),
+            daemon=True,
+            name="SaoleiWangRecordCheck",
+        ).start()
+
+    def _do_record_check(self, token: str, info: dict) -> None:
+        """后台线程：预检「本局算不算纪录」（以雷网库为准），结果回 GUI 分发。
+
+        判定以服务端为准（2026-12-13 张老师定，本地纪录追踪已退役——本地库
+        在换电脑/网页上传后会漂移）。预检失败（网络/服务端不可用）没有
+        降级判定的数据源，宁可漏传不可误判：静默跳过上传。
+        """
+        try:
+            if self._client is None:
+                return
+            result: RecordCheckResult = self._client.record_check(
+                token, info["level_key"], info["bv"], info["time_ms"])
+        finally:
+            self._checking = False
+
+        if result.status == 401:
+            # 授权失效：清凭据刷面板（自动链路静默，不打断游戏）
+            with self._lock:
+                self._credentials = {}
+                self._save_credentials()
+            self._refresh_widget_status()
+            self.logger.warning("纪录预检发现授权已过期，请重新连接账号")
+            return
+        if not result.ok:
+            self.logger.warning(
+                f"纪录预检失败（{result.status}）：{result.message}，跳过上传")
+            return
+
+        # 服务端判定 → 触发分类（同 BV 桶内 Time/3BV/s/STNB 三维度单调
+        # 等价，pb 即三维度全破——服务端只判 Time 一个）
+        if result.first_bv:
+            triggers = {"new_bv": True, "time_pb": False}
+            self.logger.info(
+                f"雷网判定新收集 BV：{info['level_name']} BV{info['bv']} "
+                f"{info['rtime']:.3f}s")
+        elif result.pb_bv:
+            triggers = {"new_bv": False, "time_pb": True}
+            self.logger.info(
+                f"雷网判定破本BV纪录：{info['level_name']} BV{info['bv']} "
+                f"{info['rtime']:.3f}s（原 {result.pb_prev_ms / 1000.0:.3f}s，"
+                f"Time/3BV/s/STNB 同破）")
+        else:
+            triggers = {"new_bv": False, "time_pb": False}
+
+        # 弹窗展示用的「原纪录」：服务端现最快成绩（毫秒 → 秒；3BV/s 与
+        # STNB 原值由该局参数派生精确反算）
+        prev = None
+        if result.prev_best_ms > 0:
+            prev_sec = result.prev_best_ms / 1000.0
+            prev = {
+                "time": prev_sec,
+                "3bvs": calc_3bvs(info["bv"], prev_sec),
+                "stnb": calc_stnb(info["bv"], prev_sec, info["level"]),
+            }
+        info = {**info, "prev": prev, "triggers": triggers}
+        # 弹窗与用户交互、配置读取都回到 GUI 主线程
+        self.run_on_gui(self._dispatch_upload, info)
 
     # ------------------------------------------------------------------
     # 上传（决策与询问在主线程，网络 IO 在后台线程）
@@ -603,29 +596,34 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
     def _dispatch_upload(self, info: dict) -> None:
         """按配置分发：对应自动开关开 → 直接传；关 → 静默跳过不弹窗。
 
-        触发分类：新BV → time PB → 3BV/s/STNB 纪录，各自由对应开关
-        决定是否自动上传；开关关=不上传且不询问（2026-12-13 张老师：
-        全关时应完全静默，弹窗兜底只留给非纪录局）。非纪录局
-        （ask_non_record 开启时才会走到这里）恒走弹窗询问。
+        触发分类来自雷网预检（判定以服务端为准）：新BV →
+        auto_upload_new_bv；破本BV纪录 → auto_upload_pb / auto_upload_record
+        任一开即传（同 BV 三维度 Time/3BV/s/STNB 同破，两开关语义在此汇合，
+        旧版「只按 time_pb 短路」导致 record 开关永不生效的问题一并纠正）；
+        非纪录局 → ask_non_record 开才弹窗询问。开关关=不上传且不询问
+        （2026-12-13 张老师：全关时应完全静默）。
         """
+        cfg = self.other_info
         triggers = info.get("triggers") or {}
         if triggers.get("new_bv"):
-            auto = bool(self.other_info and self.other_info.auto_upload_new_bv)
+            auto = bool(cfg and cfg.auto_upload_new_bv)
         elif triggers.get("time_pb"):
-            auto = bool(self.other_info and self.other_info.auto_upload_pb)
-        elif triggers.get("bvs") or triggers.get("stnb"):
+            # pbBv 数学上涵盖 3BV/s / STNB（同 BV 三维度同破）：
+            # 任一纪录开关开着即视为授权上传
             auto = bool(
-                self.other_info and self.other_info.auto_upload_record)
+                cfg and (cfg.auto_upload_pb or cfg.auto_upload_record))
         else:
-            auto = False  # 非纪录（ask_non_record 开启路径）或无配置容器
+            auto = False  # 非纪录局：只归 ask_non_record 弹窗询问
         if auto:
             self._start_upload_thread(info)
-        elif any(triggers.values()):
+        elif triggers.get("new_bv") or triggers.get("time_pb"):
             # 纪录局但对应自动开关关：静默跳过（不弹窗打断）
             self.logger.info(
-                "破纪录但对应自动上传开关未开启，静默跳过上传")
-        else:
+                "雷网判定为纪录局但对应自动上传开关未开启，静默跳过上传")
+        elif bool(cfg and cfg.ask_non_record):
             self._ask_upload(info)
+        else:
+            self.logger.info("非纪录局且未开启询问开关，静默跳过上传")
 
     def _start_upload_thread(self, info: dict) -> None:
         if self._uploading:
@@ -647,20 +645,18 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
                 f"{info['level_name']}首次完成 BV{info['bv']}："
                 f"{info['rtime']:.3f} 秒（新收集）")
         elif not any(triggers.values()):
+            # 原纪录展示服务端数据（本地纪录已退役，判定以雷网库为准）
             record_text = (
                 f"{info['level_name']}BV{info['bv']}：{info['rtime']:.3f} 秒"
-                f"（未破本地纪录）")
+                f"（未破纪录，雷网现纪录 {prev['time']:.3f} 秒）")
         else:
-            parts = []
-            if triggers.get("time_pb"):
-                parts.append(
-                    f"Time {info['rtime']:.3f}s（原 {prev['time']:.3f}s）")
-            if triggers.get("bvs"):
-                parts.append(
-                    f"3BV/s {info['bvs']:.3f}（原 {prev['3bvs']:.3f}）")
-            if triggers.get("stnb"):
-                parts.append(
-                    f"STNB {info['stnb']:.1f}（原 {prev['stnb']:.1f}）")
+            # 3BV/s 与 STNB 的原值由雷网现纪录（该 BV 最快 Time）反算，
+            # 精确成立（同 BV 同局派生值只依赖 bv / time / level）
+            parts = [
+                f"Time {info['rtime']:.3f}s（原 {prev['time']:.3f}s）",
+                f"3BV/s {info['bvs']:.3f}（原 {prev['3bvs']:.3f}）",
+                f"STNB {info['stnb']:.1f}（原 {prev['stnb']:.1f}）",
+            ]
             record_text = (
                 f"{info['level_name']}BV{info['bv']} 破纪录："
                 + "，".join(parts))

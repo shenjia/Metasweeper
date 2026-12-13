@@ -421,6 +421,120 @@ class TestUploadFlow:
         assert not c.upload_video("", b"data").ok
 
 
+class TestRecordCheckFlow:
+    """纪录预检契约（2026-12-13）：POST /api/public/v1/record_check。
+
+    上传前先问雷网「这局算不算纪录」，判定以服务端为准（本地纪录已
+    退役）。JSON 请求 {level, bv, timeMs}、不传文件、Bearer + X-Api-Key
+    双闸；响应 {ok, noRecord, firstBv, pbBv, pbPrev, prevBest}。
+    """
+
+    def test_record_check_contract(self):
+        captured = {}
+
+        def check_handler(data, headers):
+            captured["headers"] = dict(headers)
+            captured["body"] = data
+            return {"ok": True, "noRecord": False, "firstBv": 0, "pbBv": 1,
+                    "pbPrev": 51230, "prevBest": 51230}
+
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/public/v1/record_check"): (
+                    200, None, check_handler),
+            },
+            capture=captured,
+        )
+        try:
+            c = client.SaoleiWangClient(
+                site_url=srv.url(), timeout_sec=5,
+                api_key="sk-testkey123")
+            r = c.record_check(TOKEN, "exp", 38, 47123)
+            assert r.ok
+            assert r.pb_bv and not r.first_bv and not r.no_record
+            assert r.pb_prev_ms == 51230 and r.prev_best_ms == 51230
+
+            headers = captured["headers"]
+            assert headers.get("Authorization") == f"Bearer {TOKEN}"
+            # key 闸契约：预检复用 upload scope，同样带 X-Api-Key 双闸
+            assert headers.get("X-Api-Key") == "sk-testkey123"
+            assert headers.get("Content-Type") == "application/json"
+            # JSON 请求体逐字段核对（不传文件）
+            body = json.loads(captured["body"].decode("utf-8"))
+            assert body == {"level": "exp", "bv": 38, "timeMs": 47123}
+        finally:
+            srv.close()
+
+    def test_record_check_first_bv_and_no_record(self):
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/public/v1/record_check"): (
+                    200, {"ok": True, "noRecord": True, "firstBv": 0,
+                          "pbBv": 0, "pbPrev": 0, "prevBest": 0}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.record_check(TOKEN, "beg", 1, 900)
+            assert r.ok and r.no_record and not r.first_bv and not r.pb_bv
+            assert r.prev_best_ms == 0
+        finally:
+            srv.close()
+
+    def test_record_check_bool_variant_fields(self):
+        """字段归一：服务端以 true/false 布尔下发时同样识别。"""
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/public/v1/record_check"): (
+                    200, {"ok": True, "noRecord": False, "firstBv": True,
+                          "pbBv": False, "pbPrev": 0, "prevBest": 0}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.record_check(TOKEN, "int", 40, 60000)
+            assert r.ok and r.first_bv and not r.pb_bv
+        finally:
+            srv.close()
+
+    def test_record_check_dirty_ms_fields(self):
+        """脏数据归一：非正数毫秒字段一律归 0（弹窗不展示假原纪录）。"""
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/public/v1/record_check"): (
+                    200, {"ok": True, "noRecord": False, "firstBv": 0,
+                          "pbBv": 1, "pbPrev": -5, "prevBest": "x"}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.record_check(TOKEN, "exp", 100, 50000)
+            assert r.ok and r.pb_bv
+            assert r.pb_prev_ms == 0 and r.prev_best_ms == 0
+        finally:
+            srv.close()
+
+    def test_record_check_401_and_network(self):
+        srv = _MockServer(
+            routes={
+                ("POST", "/api/public/v1/record_check"): (
+                    401, {"error": "unauthorized"}, None),
+            }
+        )
+        try:
+            c = client.SaoleiWangClient(site_url=srv.url(), timeout_sec=5)
+            r = c.record_check("bad-token", "exp", 100, 50000)
+            assert not r.ok and r.status == 401
+        finally:
+            srv.close()
+        # 空参数本地拦截（不发请求）：空 token 返回 401；bv/timeMs 非正整数拒绝
+        c = client.SaoleiWangClient()
+        assert not c.record_check("", "exp", 100, 50000).ok
+        assert c.record_check("", "exp", 100, 50000).status == 401
+        assert not c.record_check(TOKEN, "exp", 0, 50000).ok
+        assert not c.record_check(TOKEN, "exp", 100, -1).ok
+
+
 class TestLiveWatchFlow:
     """旁观契约（2026-12-13）：/api/watch/upload 与 /api/watch/list。
 

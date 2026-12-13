@@ -108,7 +108,7 @@ class SaoleiWangWidget(QWidget):
         labels = {
             "auto_upload_new_bv": "自动上传新BV录像（首次完成该 BV 直接上传）",
             "auto_upload_pb": "自动上传新PB录像（创本 BV 用时最快直接上传）",
-            "auto_upload_record": "自动上传纪录录像（创本 BV 的 3BV/s / STNB 纪录直接上传）",
+            "auto_upload_record": "自动上传纪录录像（Time、3BVs、STNB）",
             "ask_non_record": "非纪录录像弹窗确认是否上传（普通胜局也询问）",
             "open_page_after_upload": "上传成功后打开录像页",
             "allow_live_watch": "允许旁观（每局结束后上传录像供粉丝观看，看后销毁不保存）",

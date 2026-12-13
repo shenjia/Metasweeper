@@ -49,11 +49,11 @@ class SaoleiWangConfig(OtherInfoBase):
 
     auto_upload_record = BoolConfig(
         default=True,
-        label=_translate("Form", "自动上传纪录录像"),
+        label=_translate("Form", "自动上传纪录录像（Time、3BVs、STNB）"),
         description=_translate(
             "Form",
-            "创本 BV 的 3BV/s 或 STNB 纪录（雷网排行维度）时直接上传，"
-            "不弹窗询问；Time 维度由「新PB」开关负责；关闭则弹窗询问",
+            "创本 BV 的 3BV/s / STNB 纪录（雷网排行维度）时直接上传，不弹窗"
+            "询问；Time 维度破纪录由「新PB」开关负责自动上传；关闭则弹窗询问",
         ),
     )
 

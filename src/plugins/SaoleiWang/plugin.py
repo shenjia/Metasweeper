@@ -706,7 +706,15 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
                 self._show_upload_message, True, f"上传成功！{extra}")
             if self.other_info and self.other_info.open_page_after_upload:
                 site = (self.other_info.site_url or "").strip() or DEFAULT_SITE_URL
-                webbrowser.open(site)
+                video_id = result.payload.get("videoId")
+                if isinstance(video_id, int) and not isinstance(video_id, bool) \
+                        and video_id > 0:
+                    # 雷网回传新录像 id（2026-12-13）：直开录像详情页
+                    webbrowser.open(f"{site}/video/{video_id}")
+                else:
+                    # 旧站点响应无 videoId：回落站点首页
+                    self.logger.info("上传响应无有效 videoId，回落打开站点首页")
+                    webbrowser.open(site)
         else:
             self.logger.warning(
                 f"录像上传失败（{result.status}）：{result.message}")

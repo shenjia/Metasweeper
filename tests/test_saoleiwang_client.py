@@ -367,7 +367,7 @@ class TestUploadFlow:
             captured["headers"] = dict(headers)
             captured["body"] = data
             return {
-                "ok": True, "firstBv": 1, "pbBv": 1,
+                "ok": True, "videoId": 12345, "firstBv": 1, "pbBv": 1,
                 "remaining": 99,
             }
 
@@ -384,6 +384,8 @@ class TestUploadFlow:
                 api_key="sk-testkey123")
             r = c.upload_video(TOKEN, evf)
             assert r.ok and r.payload.get("firstBv") == 1
+            # videoId 透传（2026-12-13）：客户端按 /video/<id> 直开录像页
+            assert r.payload.get("videoId") == 12345
 
             headers = captured["headers"]
             assert headers.get("Authorization") == f"Bearer {TOKEN}"

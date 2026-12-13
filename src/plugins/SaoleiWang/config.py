@@ -69,8 +69,8 @@ class SaoleiWangConfig(OtherInfoBase):
 
     open_page_after_upload = BoolConfig(
         default=False,
-        label=_translate("Form", "上传成功后打开网站"),
-        description=_translate("Form", "上传成功后用系统浏览器打开扫雷网"),
+        label=_translate("Form", "上传成功后打开录像页"),
+        description=_translate("Form", "上传成功后用系统浏览器打开新录像的详情页 /video/<ID>"),
     )
 
     # ── 旁观设置（2026-12-13）──────────────────────────────────

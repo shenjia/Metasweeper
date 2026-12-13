@@ -29,7 +29,7 @@ BV / 新 PB / 破纪录（3BV/s、STNB）**时，自动把本局 evf 录像原�
    - 自动上传纪录录像（默认开）：创本 BV 的 3BV/s 或 STNB 纪录
      （雷网排行维度）直接上传；
    - 非纪录录像弹窗确认是否上传（默认关）：普通胜局也询问；
-   - 上传成功后打开网站（默认关）。
+   - 上传成功后打开录像页（默认关）：取上传响应的 videoId 直开 `/video/<ID>` 详情页；响应无 ID 时回落站点首页。
    自动开关关闭时回退为弹窗询问。
 4. 录像（`GameFinishedEvent.raw_data`，evf4）在后台线程原样上传到
    `/api/public/v1/upload`（multipart，Bearer token 鉴权）。

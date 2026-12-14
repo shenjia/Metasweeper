@@ -53,10 +53,9 @@ class SaoleiWangWidget(QWidget):
         "ask_non_record",
         "open_page_after_upload",
         "allow_live_watch",
-        "show_watchers",
     )
     # 各配置键归属的分组（key → 组标题）；None = 沿用第一组（上传设置）
-    _LIVE_GROUP_KEYS = ("allow_live_watch", "show_watchers")
+    _LIVE_GROUP_KEYS = ("allow_live_watch",)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -112,7 +111,6 @@ class SaoleiWangWidget(QWidget):
             "ask_non_record": "非纪录录像弹窗确认是否上传（普通胜局也询问）",
             "open_page_after_upload": "上传成功后打开录像页",
             "allow_live_watch": "允许旁观（每局结束后上传录像供粉丝观看，看后销毁不保存）",
-            "show_watchers": "显示旁观状态（有人旁观时主窗口右下角显示「N人旁观」，悬停看名单）",
         }
         for key in self.PANEL_CONFIG_KEYS:
             group_key = "live" if key in self._LIVE_GROUP_KEYS else "upload"

@@ -20,9 +20,6 @@ set REPLAY_ANALYSIS=../replay_analysis/combo_click.py ../replay_analysis/flag.py
 @REM ---------- 公共类型与工具 ----------
 set SHARED=../shared_types/enums.py ../shared_types/commands.py ../shared_types/sounds.py ../shared_types/widgets/confirm_dialog.py ../utils/csv_export.py ../utils/helpers.py
 
-@REM ---------- 主程序 src/app（浮层宿主等） ----------
-set APP=../app/plugin_overlay.py
-
 @REM ---------- 插件 SDK 与插件管理器 ----------
 set PLUGIN_SDK=../plugin_sdk/plugin_base.py ../plugin_sdk/config_types/base_config.py ../plugin_sdk/config_types/file_config.py ../plugin_sdk/config_types/path_config.py ../plugin_sdk/config_types/text_config.py
 set PLUGIN_MANAGER=../plugin_manager/config_widget.py ../plugin_manager/dependency_scan.py ../plugin_manager/icons.py ../plugin_manager/main_window.py ../plugin_manager/plugin_catalog.py ../plugin_manager/plugin_download.py ../plugin_manager/plugin_download_dialog.py ../plugin_manager/plugin_info_dialog.py ../plugin_manager/plugin_lib_env.py ../plugin_manager/plugin_list_delegate.py ../plugin_manager/plugin_market_dialog.py ../plugin_manager/plugin_manager.py ../plugin_manager/plugin_readme_dialog.py ../plugin_manager/plugin_repositories.py ../plugin_manager/plugin_uninstall.py ../plugin_manager/restart.py ../plugin_manager/plugin_updates.py ../plugin_manager/settings_manager.py
@@ -30,7 +27,7 @@ set PLUGIN_MANAGER=../plugin_manager/config_widget.py ../plugin_manager/dependen
 @REM ---------- 插件全部独立提取（递归扫描包内源码，绑定唯一上下文） ----------
 @REM 插件源码及其翻译由下方脚本单独处理，不再并入主清单；
 @REM 主清单只负责主程序、对话框、SDK 与插件管理器。
-set ALL_SOURCES=%UI_FILES% %MAIN% %DIALOGS% %CONFIG% %REPLAY_ANALYSIS% %SHARED% %APP% %PLUGIN_SDK% %PLUGIN_MANAGER%
+set ALL_SOURCES=%UI_FILES% %MAIN% %DIALOGS% %CONFIG% %REPLAY_ANALYSIS% %SHARED% %PLUGIN_SDK% %PLUGIN_MANAGER%
 
 python ../../develop_tools/update_plugin_translations.py
 if errorlevel 1 exit /b 1

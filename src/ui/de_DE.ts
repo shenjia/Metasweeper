@@ -63,16 +63,6 @@
         <translation>Wettbewerbskennung vor Spielbeginn festlegen und speichern (leere Zeichenfolge zum Löschen, eigene Berechtigung)</translation>
     </message>
     <message>
-        <location filename="../shared_types/commands.py" line="287"/>
-        <source>插件浮层显示</source>
-        <translation>Plugin-Overlay</translation>
-    </message>
-    <message>
-        <location filename="../shared_types/commands.py" line="288"/>
-        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
-        <translation>Zeigt ein Plugin-Overlay-Label unten rechts im Hauptfenster (z. B. Zuschauerzahl, nur Anzeige)</translation>
-    </message>
-    <message>
         <location filename="../shared_types/commands.py" line="273"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>Plugin startet ein neues Spiel (entspricht F2; beeinflusst das Ergebnis nicht)</translation>
@@ -3302,45 +3292,6 @@ Die Dateien werden möglicherweise von einem anderen Programm verwendet.</transl
     <message>
         <source>部分插件已安装；后续安装失败：{error}</source>
         <translation>Einige Plugins wurden installiert; eine spätere Installation ist fehlgeschlagen: {error}</translation>
-    </message>
-</context>
-<context>
-    <name>PluginOverlay</name>
-    <message>
-        <source>%1 人正在旁观</source>
-        <translation>%1 schauen zu</translation>
-    </message>
-    <message>
-        <source>%1 小时</source>
-        <translation>%1 Std.</translation>
-    </message>
-    <message>
-        <source>%1 小时 %2 分钟</source>
-        <translation>%1 Std. %2 Min.</translation>
-    </message>
-    <message>
-        <source>可以在插件设置中关闭旁观功能</source>
-        <translation>Du kannst das Zuschauen in den Plugin-Einstellungen deaktivieren</translation>
-    </message>
-    <message>
-        <source>已旁观 %1 分钟</source>
-        <translation>Schaut seit %1 Min.</translation>
-    </message>
-    <message>
-        <source>收起</source>
-        <translation>Einklappen</translation>
-    </message>
-    <message>
-        <source>收起旁观者列表</source>
-        <translation>Zuschauerliste einklappen</translation>
-    </message>
-    <message>
-        <source>显示全部旁观者</source>
-        <translation>Alle Zuschauer anzeigen</translation>
-    </message>
-    <message>
-        <source>暂无旁观者</source>
-        <translation>Noch keine Zuschauer</translation>
     </message>
 </context>
 <context>

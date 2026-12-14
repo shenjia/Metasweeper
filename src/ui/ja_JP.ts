@@ -63,16 +63,6 @@
         <translation>開始待機中に大会識別子を設定して保存（空文字列でクリア、独立した権限）</translation>
     </message>
     <message>
-        <location filename="../shared_types/commands.py" line="287"/>
-        <source>插件浮层显示</source>
-        <translation>プラグインオーバーレイ表示</translation>
-    </message>
-    <message>
-        <location filename="../shared_types/commands.py" line="288"/>
-        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
-        <translation>メインウィンドウ右下にプラグインのオーバーレイラベルを表示（例：観戦者数、表示のみ）</translation>
-    </message>
-    <message>
         <location filename="../shared_types/commands.py" line="273"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>プラグインが新局を開始します（F2 キーと同等、成績に影響しません）</translation>
@@ -3302,45 +3292,6 @@
     <message>
         <source>部分插件已安装；后续安装失败：{error}</source>
         <translation>一部のプラグインはインストールされましたが、後続のインストールに失敗しました: {error}</translation>
-    </message>
-</context>
-<context>
-    <name>PluginOverlay</name>
-    <message>
-        <source>%1 人正在旁观</source>
-        <translation>%1 人が観戦中</translation>
-    </message>
-    <message>
-        <source>%1 小时</source>
-        <translation>%1 時間</translation>
-    </message>
-    <message>
-        <source>%1 小时 %2 分钟</source>
-        <translation>%1 時間 %2 分</translation>
-    </message>
-    <message>
-        <source>可以在插件设置中关闭旁观功能</source>
-        <translation>プラグイン設定で観戦をオフにできます</translation>
-    </message>
-    <message>
-        <source>已旁观 %1 分钟</source>
-        <translation>観戦 %1 分</translation>
-    </message>
-    <message>
-        <source>收起</source>
-        <translation>折りたたむ</translation>
-    </message>
-    <message>
-        <source>收起旁观者列表</source>
-        <translation>観戦者リストを折りたたむ</translation>
-    </message>
-    <message>
-        <source>显示全部旁观者</source>
-        <translation>すべての観戦者を表示</translation>
-    </message>
-    <message>
-        <source>暂无旁观者</source>
-        <translation>観戦者はいません</translation>
     </message>
 </context>
 <context>

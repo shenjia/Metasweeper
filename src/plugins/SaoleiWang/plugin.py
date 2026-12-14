@@ -27,10 +27,7 @@ SaoleiWang - 插件主类：扫雷网（saolei.wang）账户连接与破纪录�
 5. 旁观（2026-12-13，与成绩口径完全独立的练习语义）：
    allow_live_watch 开时每局终局（完成 win=6 或踩雷 fail=5）自动把
    evf 原样 POST /api/watch/upload（暂存围观、不入库不排行，雷网重放
-   校验判定胜负，同 gameId 重试替换不双计）；show_watchers 开时每
-   30 秒轮询 /api/watch/list（Bearer token），有人旁观时经
-   PluginOverlayCommand 在游戏主窗口右下角显示「N人旁观」浮层，
-   悬停气泡列旁观者名单与观看时长（需在插件管理器控制授权中授权）。
+   校验判定胜负，同 gameId 重试替换不双计）。
 
 公平性边界：正式录像字节由游戏引擎生成、原样上传，不做任何改写；
 非正式/非公平对局一律不弹窗不上传，站点侧还会做完整校验。旁观上传
@@ -46,27 +43,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from PySide6.QtCore import QTimer, Slot
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtCore import Slot
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 from plugin_sdk import BasePlugin, PluginInfo, WindowMode
 from shared_types.events import GameFinishedEvent
-
-try:
-    from shared_types.commands import PluginOverlayCommand
-except Exception:  # 旧版程序包（PYZ 内无 plugin_overlay 命令）：
-    # 本地定义同构命令（tag 与主程序/新包对齐）。此时旧版主程序同样没有
-    # 该命令的 handler，浮层发不出去属预期——但插件不崩，其余功能照常；
-    # 主程序重打包升级后浮层即可用，插件无需再改。
-    from lib_zmq_plugins.shared.base import BaseCommand as _BaseCmd
-
-    class PluginOverlayCommand(_BaseCmd, tag="plugin_overlay"):  # type: ignore[no-redef]
-        channel: str = "default"
-        text: str = ""
-        tooltip: str = ""
-        visible: bool = False
-        msec: int = 0
 
 from .client import (
     POLL_AUTHORIZED,
@@ -77,10 +59,8 @@ from .client import (
     RecordCheckResult,
     SaoleiWangClient,
     UploadResult,
-    WatchersResult,
     api_key_valid,
     load_api_key,
-    split_name_title,
     token_expired,
 )
 from .config import DEFAULT_SITE_URL, SaoleiWangConfig
@@ -111,11 +91,6 @@ STANDARD_MODE = 0
 # 轮询中允许的连续网络失败次数（超过即中止并提示）
 MAX_POLL_NET_ERRORS = 3
 
-# 旁观状态轮询间隔（秒）；雷网观众判活窗口 15s，30s 足够实时且省流量
-WATCHERS_POLL_SEC = 30
-# 浮层通道名（PluginOverlayCommand.channel，与其他插件/功能互不干扰）
-WATCHERS_OVERLAY_CHANNEL = "saoleiwang_watchers"
-
 _CREDENTIALS_FILE = "credentials.json"
 
 _PLUGIN_NAME = "SaoleiWang"
@@ -137,9 +112,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         self._checking = False
         # 旁观：live 上传互斥旗（与正式上传互不影响）
         self._live_uploading = False
-        # 旁观状态轮询：GUI 线程 QTimer + 后台拉取互斥旗
-        self._watchers_timer: QTimer | None = None
-        self._watchers_polling = False
         # 设备授权流轮询：取消旗 + 当前轮询线程
         self._poll_cancel = threading.Event()
         self._poll_thread: threading.Thread | None = None
@@ -157,8 +129,7 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
                 "连接扫雷网账户（浏览器一键授权，无需复制令牌）；标准模式公平"
                 "胜局新收集 BV、新 PB 或破纪录（3BV/s/STNB）时自动上传 evf "
                 "录像到 saolei.wang，结果弹窗回显；可选开启旁观：每局"
-                "结束后自动上传录像供粉丝在线观看（看后销毁不保存），并在"
-                "游戏主窗口右下角实时显示旁观人数与名单"
+                "结束后自动上传录像供粉丝在线观看（看后销毁不保存）"
             ),
             icon=QIcon(str(Path(__file__).resolve().with_name("icon.svg"))),
             window_mode=WindowMode.TAB,
@@ -188,8 +159,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         self._load_stores()
         self._refresh_widget_status()
         self._sync_widget_config()
-        # 已登录且开了旁观显示 → 启动轮询（QTimer 归 GUI 线程）
-        self.run_on_gui(self._sync_watchers_timer)
 
     @Slot(str, bool)
     def _on_config_toggled(self, key: str, value: bool) -> None:
@@ -198,33 +167,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             setattr(self.other_info, key, value)
             self.save_config()
             self.logger.info(f"配置已更新并保存：{key} = {value}")
-        if key == "show_watchers":
-            # 开浮层前检查控制授权（PluginOverlayCommand 需授权给本插件）
-            if value and not self._overlay_authorized():
-                self.run_on_gui(self._warn_overlay_auth)
-            self.run_on_gui(self._sync_watchers_timer)
-
-    def _warn_overlay_auth(self) -> None:
-        """GUI 线程：提示去插件管理器授权「插件浮层显示」。"""
-        QMessageBox.warning(
-            self._widget,
-            QGuiApplication.translate("SaoleiWang", "显示旁观状态"),
-            QGuiApplication.translate(
-                "SaoleiWang",
-                "尚未授权本插件使用「插件浮层显示」：\n"
-                "请到插件管理器「设置 → 控制授权配置」，把"
-                "「插件浮层显示」授权给 SaoleiWang，\n"
-                "否则游戏主窗口不会显示旁观人数浮层。"),
-        )
-
-    def _overlay_authorized(self) -> bool:
-        """本插件是否已被授权发送 PluginOverlayCommand。"""
-        try:
-            from plugin_sdk.control_auth import ControlAuthorizationManager
-            return ControlAuthorizationManager.instance().is_authorized(
-                PluginOverlayCommand, _PLUGIN_NAME)
-        except Exception:
-            return True  # 授权系统不可用时宽松放行（主进程侧还会复查）
 
     def _sync_widget_config(self) -> None:
         """把当前配置值同步到面板开关勾选状态（静默）。"""
@@ -239,15 +181,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
     def on_shutdown(self) -> None:
         # 中止轮询线程（daemon 线程不阻塞退出）；数据均在变更时落盘
         self._poll_cancel.set()
-        # 停旁观轮询并隐藏浮层（QTimer 归 GUI 线程，退不出来也无妨——
-        # 插件进程退出即销毁）
-        try:
-            if self._watchers_timer is not None:
-                self._watchers_timer.stop()
-            self.send_command(PluginOverlayCommand(
-                channel=WATCHERS_OVERLAY_CHANNEL, visible=False))
-        except Exception:
-            pass
 
     def _build_client(self) -> SaoleiWangClient:
         site_url = DEFAULT_SITE_URL
@@ -415,8 +348,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
 
     def _connect_succeeded(self, username: str) -> None:
         self._refresh_widget_status()
-        # 登录态变化 → 旁观轮询按配置启停
-        self._sync_watchers_timer()
         QMessageBox.information(
             self._widget,
             "扫雷网连接",
@@ -437,8 +368,6 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         self.logger.info("已退出扫雷网登录")
         self._expired_notified = False
         self._refresh_widget_status()
-        # 退出登录：停旁观轮询并隐藏浮层（QTimer 归 GUI 线程）
-        self.run_on_gui(self._sync_watchers_timer)
 
     def _refresh_widget_status(self) -> None:
         token = str(self._credentials.get("token") or "")
@@ -740,7 +669,7 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             QMessageBox.warning(self._widget, "上传录像", message)
 
     # ------------------------------------------------------------------
-    # 旁观（2026-12-13）：终局上传围观 + 旁观状态浮层
+    # 旁观（2026-12-13）：终局上传围观录像（2026-12-14 起不再显示旁观状态）
     # ------------------------------------------------------------------
     def _maybe_upload_live(self, event: GameFinishedEvent) -> None:
         """终局（完成或踩雷）且开了允许旁观 → 后台上传围观录像。
@@ -786,13 +715,12 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
             self._live_uploading = False
 
         if result.status == 401:
-            # 静默处理（不打断游戏）：清凭据、停旁观轮询、隐藏浮层
+            # 静默处理（不打断游戏）：清凭据、刷面板
             with self._lock:
                 self._credentials = {}
                 self._save_credentials()
             self.logger.warning("旁观上传失败：授权已过期，请重新连接账号")
             self._refresh_widget_status()
-            self.run_on_gui(self._sync_watchers_timer)
             return
 
         if result.ok:
@@ -805,106 +733,3 @@ class SaoleiWangPlugin(BasePlugin[SaoleiWangConfig]):
         else:
             self.logger.warning(
                 f"旁观录像上传失败（{result.status}）：{result.message}")
-
-    # ── 旁观状态轮询与主窗口浮层 ──────────────────────────────
-    def _watchers_enabled(self) -> bool:
-        """show_watchers 开 + 已登录且未过期。"""
-        if not (self.other_info and self.other_info.show_watchers):
-            return False
-        with self._lock:
-            token = str(self._credentials.get("token") or "")
-            expires_at = self._credentials.get("expires_at")
-        return bool(token) and isinstance(expires_at, (int, float)) \
-            and not token_expired(float(expires_at))
-
-    def _sync_watchers_timer(self) -> None:
-        """GUI 线程：按「开关 + 登录态」启停旁观轮询并同步浮层。"""
-        if self._watchers_enabled():
-            if self._watchers_timer is None:
-                self._watchers_timer = QTimer(self)
-                self._watchers_timer.timeout.connect(self._on_watchers_tick)
-            if not self._watchers_timer.isActive():
-                self._watchers_timer.start(WATCHERS_POLL_SEC * 1000)
-                self.logger.info(f"旁观轮询已启动（每 {WATCHERS_POLL_SEC} 秒）")
-                self._on_watchers_tick()  # 立即拉一次
-        else:
-            if self._watchers_timer is not None:
-                self._watchers_timer.stop()
-                self.logger.info("旁观轮询已停止")
-            # 顺带隐藏浮层（退出登录/关开关/未授权时清掉残留显示）
-            self._send_watchers_overlay(0, [])
-
-    def _on_watchers_tick(self) -> None:
-        """GUI 线程 tick：起后台线程拉名单（HTTP 不占 GUI 线程）。"""
-        if self._watchers_polling:
-            return
-        with self._lock:
-            token = str(self._credentials.get("token") or "")
-        if not token:
-            return
-        self._watchers_polling = True
-        threading.Thread(
-            target=self._do_fetch_watchers,
-            args=(token,),
-            daemon=True,
-            name="SaoleiWangWatchers",
-        ).start()
-
-    def _do_fetch_watchers(self, token: str) -> None:
-        """后台线程：拉旁观名单，结果回 GUI 线程刷浮层。"""
-        try:
-            if self._client is None:
-                return
-            result: WatchersResult = self._client.fetch_watchers(token)
-        finally:
-            self._watchers_polling = False
-
-        if result.status == 401:
-            with self._lock:
-                self._credentials = {}
-                self._save_credentials()
-            self.logger.warning("旁观轮询发现授权已过期")
-            self._refresh_widget_status()
-            self.run_on_gui(self._sync_watchers_timer)
-            return
-        if not result.ok:
-            # 纯增强功能：失败静默容忍，下轮再试
-            self.logger.debug(f"旁观轮询失败：{result.message}")
-            return
-        entries = list(zip(result.watchers, result.minutes, result.colors))
-        self.run_on_gui(self._send_watchers_overlay, result.count, entries)
-
-    def _send_watchers_overlay(self, count: int, entries: list) -> None:
-        """GUI 线程：把旁观状态发到游戏主窗口浮层（PluginOverlayCommand）。
-
-        entries: [(「中文名(军衔)」, 已旁观分钟数, 军衔标准色), …]，与雷网
-        返回对齐（colors 为雷网 TITLE_COLORS 口径的 #rrggbb，三平行数组
-        恒对齐——client 归一保证）。
-        tooltip 装结构化 JSON（2026-12-13 v2，主程序解析后渲染雷网同款
-        徽标 + 名单气泡）：「中文名(军衔)」拆成 n/t 两列，m 为分钟数，
-        c 为军衔色（军衔名按站内标准色渲染，缺省/非法回落默认色）；
-        旧版主程序不识别该格式时回落纯文本 tooltip 显示 text。
-        """
-        if count <= 0 or not entries:
-            self.send_command(PluginOverlayCommand(
-                channel=WATCHERS_OVERLAY_CHANNEL, visible=False))
-            return
-        rows = []
-        for combined, minutes, color in entries:
-            name, title = split_name_title(str(combined))
-            row = {"n": name, "t": title, "m": int(minutes)}
-            if color:
-                row["c"] = str(color)
-            rows.append(row)
-        tooltip = json.dumps(
-            {"kind": "watchers", "count": int(count), "rows": rows},
-            ensure_ascii=False, separators=(",", ":"))
-        text = QGuiApplication.translate(
-            "SaoleiWang", "%n 人正在旁观", "", count)
-        self.send_command(PluginOverlayCommand(
-            channel=WATCHERS_OVERLAY_CHANNEL,
-            text=text,
-            tooltip=tooltip,
-            visible=True,
-            msec=0,  # 常驻：轮询自然更新/隐藏
-        ))

@@ -63,16 +63,6 @@
         <translation>Set and save the race identifier when ready (empty string clears it, separate permission)</translation>
     </message>
     <message>
-        <location filename="../shared_types/commands.py" line="287"/>
-        <source>插件浮层显示</source>
-        <translation>Plugin Overlay</translation>
-    </message>
-    <message>
-        <location filename="../shared_types/commands.py" line="288"/>
-        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
-        <translation>Show a plugin overlay label at the bottom-right of the main window (e.g. live viewers, display only)</translation>
-    </message>
-    <message>
         <location filename="../shared_types/commands.py" line="273"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>Plugin starts a new game (equivalent to pressing F2; does not affect the record)</translation>
@@ -3302,45 +3292,6 @@ The files may be in use by another program.</translation>
     <message>
         <source>部分插件已安装；后续安装失败：{error}</source>
         <translation>Some plugins were installed; a later installation failed: {error}</translation>
-    </message>
-</context>
-<context>
-    <name>PluginOverlay</name>
-    <message>
-        <source>%1 人正在旁观</source>
-        <translation>%1 watching</translation>
-    </message>
-    <message>
-        <source>%1 小时</source>
-        <translation>%1 hr</translation>
-    </message>
-    <message>
-        <source>%1 小时 %2 分钟</source>
-        <translation>%1 hr %2 min</translation>
-    </message>
-    <message>
-        <source>可以在插件设置中关闭旁观功能</source>
-        <translation>You can turn off spectating in plugin settings</translation>
-    </message>
-    <message>
-        <source>已旁观 %1 分钟</source>
-        <translation>Spectating for %1 min</translation>
-    </message>
-    <message>
-        <source>收起</source>
-        <translation>Collapse</translation>
-    </message>
-    <message>
-        <source>收起旁观者列表</source>
-        <translation>Collapse spectator list</translation>
-    </message>
-    <message>
-        <source>显示全部旁观者</source>
-        <translation>Show all spectators</translation>
-    </message>
-    <message>
-        <source>暂无旁观者</source>
-        <translation>No spectators yet</translation>
     </message>
 </context>
 <context>

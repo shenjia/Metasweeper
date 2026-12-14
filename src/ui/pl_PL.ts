@@ -63,16 +63,6 @@
         <translation>Ustaw i zapisz identyfikator zawodów przed rozpoczęciem gry (pusty ciąg usuwa identyfikator, osobne uprawnienie)</translation>
     </message>
     <message>
-        <location filename="../shared_types/commands.py" line="287"/>
-        <source>插件浮层显示</source>
-        <translation>Nakładka wtyczki</translation>
-    </message>
-    <message>
-        <location filename="../shared_types/commands.py" line="288"/>
-        <source>在主窗口右下角显示插件浮层标签（如旁观人数，纯显示）</source>
-        <translation>Pokazuje etykietę nakładki wtyczki w prawym dolnym rogu okna głównego (np. liczba widzów, tylko wyświetlanie)</translation>
-    </message>
-    <message>
         <location filename="../shared_types/commands.py" line="273"/>
         <source>插件重开新局（等价于按 F2，不影响成绩）</source>
         <translation>Wtyczka rozpoczyna nową grę (odpowiednik F2; nie wpływa na wynik)</translation>
@@ -3302,45 +3292,6 @@ Pliki mogą być używane przez inny program.</translation>
     <message>
         <source>部分插件已安装；后续安装失败：{error}</source>
         <translation>Niektóre wtyczki zainstalowano; późniejsza instalacja nie powiodła się: {error}</translation>
-    </message>
-</context>
-<context>
-    <name>PluginOverlay</name>
-    <message>
-        <source>%1 人正在旁观</source>
-        <translation>Obserwuje: %1</translation>
-    </message>
-    <message>
-        <source>%1 小时</source>
-        <translation>%1 godz.</translation>
-    </message>
-    <message>
-        <source>%1 小时 %2 分钟</source>
-        <translation>%1 godz. %2 min</translation>
-    </message>
-    <message>
-        <source>可以在插件设置中关闭旁观功能</source>
-        <translation>Obserwowanie można wyłączyć w ustawieniach wtyczki</translation>
-    </message>
-    <message>
-        <source>已旁观 %1 分钟</source>
-        <translation>Obserwuje od %1 min</translation>
-    </message>
-    <message>
-        <source>收起</source>
-        <translation>Zwiń</translation>
-    </message>
-    <message>
-        <source>收起旁观者列表</source>
-        <translation>Zwiń listę obserwujących</translation>
-    </message>
-    <message>
-        <source>显示全部旁观者</source>
-        <translation>Pokaż wszystkich obserwujących</translation>
-    </message>
-    <message>
-        <source>暂无旁观者</source>
-        <translation>Brak obserwujących</translation>
     </message>
 </context>
 <context>

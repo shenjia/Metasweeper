@@ -58,7 +58,6 @@ RECORD_CHECK_PATH = "/api/public/v1/record_check"
 
 # 旁观端点（2026-12-13；站内自用通道，Bearer 用户 token 鉴权，无 X-Api-Key）
 WATCH_UPLOAD_PATH = "/api/watch/upload"
-WATCH_LIST_PATH = "/api/watch/list"
 
 # 雷网 /connect 注册表里的元扫雷 app key（connect-apps.ts：META_APP.key）
 CONNECT_APP_KEY = "meta"
@@ -164,41 +163,6 @@ class RecordCheckResult:
     pb_bv: bool = False
     pb_prev_ms: int = 0
     prev_best_ms: int = 0
-
-
-@dataclass
-class WatchersResult:
-    """/api/watch/list 轮询结果：旁观人数 + 名单 + 各自已旁观分钟数 + 军衔色。
-
-    watchers[i] 形如「张三(中将)」，minutes[i]/colors[i] 与 watchers[i]
-    严格对齐（colors 为雷网 TITLE_COLORS 口径的 #rrggbb 军衔标准色，
-    2026-12-13 增；旧服务器无该字段时为空串列表，浮层回落默认军衔色）。
-    status=401 时 token 失效，调用方应停止轮询并清凭据。
-    """
-    ok: bool
-    status: int = 0
-    message: str = ""
-    count: int = 0
-    watchers: list[str] = field(default_factory=list)
-    minutes: list[int] = field(default_factory=list)
-    colors: list[str] = field(default_factory=list)
-
-
-def split_name_title(combined: str) -> tuple[str, str]:
-    """拆雷网 /api/watch/list 名单行「中文名(军衔)」→ (中文名, 军衔)。
-
-    服务端拼接口径：半角括号且总在行尾；名字本身含半角括号时取最后
-    一个左括号分界，保证军衔侧不被污染。无括号/括号不闭合/名字为空 →
-    (原文, "")。纯函数便于独立测试；浮层气泡按「姓名 + 军衔」分列渲染。
-    """
-    if combined.endswith(")"):
-        idx = combined.rfind("(")
-        if idx > 0:
-            name = combined[:idx].strip()
-            title = combined[idx + 1:-1].strip()
-            if name:
-                return name, title
-    return combined, ""
 
 
 def token_expired(expires_at: float, margin_sec: int = 300) -> bool:
@@ -521,58 +485,3 @@ class SaoleiWangClient:
             message = str(data.get("error") or f"HTTP {status}")
             return UploadResult(ok=False, status=status, message=message, payload=data)
         return UploadResult(ok=True, status=status, message="已上传", payload=data)
-
-    def fetch_watchers(self, token: str) -> WatchersResult:
-        """拉取当前正在旁观自己的用户（Bearer 用户 token 鉴权）。
-
-        返回 count/watchers/minutes/colors（名单行「中文名(军衔)」，三平行
-        数组与其严格对齐——雷网 /api/watch/list 契约；colors 为军衔标准色，
-        旧服务器无该字段/脏数据时归一为空串，长度恒与 watchers 对齐）。
-        401 时调用方应停轮询清凭据。
-        """
-        if not token:
-            return WatchersResult(ok=False, status=401, message="未登录")
-        url = f"{self._site_url}{WATCH_LIST_PATH}"
-        req = urllib.request.Request(
-            url,
-            method="GET",
-            headers={
-                "Accept": "application/json",
-                "User-Agent": self._user_agent,
-                "Authorization": f"Bearer {token}",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout_sec) as resp:
-                status = int(getattr(resp, "status", 200))
-                raw = resp.read()
-        except urllib.error.HTTPError as e:
-            return WatchersResult(
-                ok=False, status=e.code, message=_read_json_error(e))
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            return WatchersResult(
-                ok=False, status=-1, message=f"网络错误：{e}")
-
-        data = _read_json_body(raw)
-        if status != 200 or data.get("ok") is not True:
-            message = str(data.get("error") or f"HTTP {status}")
-            return WatchersResult(ok=False, status=status, message=message)
-        watchers = data.get("watchers")
-        minutes = data.get("minutes")
-        if not isinstance(watchers, list) or not isinstance(minutes, list):
-            return WatchersResult(
-                ok=False, status=status, message=ERR_BAD_RESPONSE)
-        rows = [str(w) for w in watchers]
-        mins = [int(m) if isinstance(m, (int, float)) else 0 for m in minutes]
-        # 军衔标准色（2026-12-13 增，#rrggbb）：字段缺失/非 list/非 str 项归一
-        # 为空串（浮层回落默认军衔色），并裁齐到 watchers 长度——保证三平行
-        # 数组恒对齐，调用方 zip 不会因 colors 短截断名单
-        colors_raw = data.get("colors")
-        if isinstance(colors_raw, list):
-            colors = [c if isinstance(c, str) else "" for c in colors_raw]
-        else:
-            colors = []
-        colors = (colors + [""] * len(rows))[:len(rows)]
-        return WatchersResult(
-            ok=True, status=status, count=len(rows), watchers=rows,
-            minutes=mins, colors=colors)

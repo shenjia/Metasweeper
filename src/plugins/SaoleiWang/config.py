@@ -85,14 +85,3 @@ class SaoleiWangConfig(OtherInfoBase):
             "雷网 24 小时轮转）；5 分钟未收到新录像自动下播",
         ),
     )
-
-    show_watchers = BoolConfig(
-        default=False,
-        label=_translate("Form", "显示旁观状态"),
-        description=_translate(
-            "Form",
-            "定时轮询扫雷网旁观名单，有人旁观时在游戏主窗口右下角显示"
-            "「N人旁观」浮层；悬停可查看旁观者名单与观看时长"
-            "（需在插件管理器「设置 → 控制授权」中把「插件浮层显示」授权给本插件）",
-        ),
-    )
